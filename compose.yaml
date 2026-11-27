@@ -1,0 +1,153 @@
+# Local development stack for Deter.
+#
+# All PHP runs in Docker from one image (see Dockerfile): the web UI, the MQTT
+# listener and the scheduler. Herd is not used for this project. Node/Vite
+# runs on Windows (`npm run dev`). Values are read from this folder's .env
+# file, so credentials live in one place for both Laravel and Docker.
+#
+#   docker compose up -d --wait               start everything, wait until healthy
+#   docker compose ps                         check status / health
+#   docker compose exec app php artisan test  run artisan, composer, tests, ... inside the app container
+#   docker compose restart listener scheduler pick up code changes in the long-running commands
+#   docker compose down                       stop (data is kept in the named volumes)
+#   docker compose down -v                    stop AND delete all data
+
+name: deter
+
+# Shared by every PHP service, so they are guaranteed to run the same image and settings.
+x-php: &php
+  build: .
+  image: deter-php
+  restart: unless-stopped
+  volumes:
+    - .:/app
+  # .env says 127.0.0.1 because it is also read on the host (e.g. PhpStorm's DB tools).
+  # Inside the Docker network the services are reached by name instead. Real
+  # environment variables win over .env, so these override it in the containers only.
+  environment:
+    DB_HOST: mysql
+    REDIS_HOST: redis
+    MQTT_HOST: mosquitto
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    mosquitto:
+      condition: service_healthy
+
+services:
+  # The web UI, served by FrankenPHP on http://localhost:8000 (APP_URL).
+  app:
+    <<: *php
+    ports:
+      - "127.0.0.1:8000:80"
+    environment:
+      DB_HOST: mysql
+      REDIS_HOST: redis
+      MQTT_HOST: mosquitto
+      # Plain HTTP on port 80 inside the container. Without this, FrankenPHP
+      # serves "localhost" over HTTPS with its own certificate.
+      SERVER_NAME: ":80"
+
+  # The MQTT ingest loop. Add listener-2 etc. by copying
+  # this service with a different --worker number.
+  listener:
+    <<: *php
+    command: ["php", "artisan", "mqtt:listen", "--worker=1"]
+    # Docker sends SIGTERM on stop; the command traps it and disconnects cleanly.
+    stop_grace_period: 10s
+    # The base image's healthcheck asks the web server (port 2019), which only `app` runs.
+    healthcheck:
+      disable: true
+
+  # Runs scheduled tasks (model:prune, later the minute-by-minute checks).
+  scheduler:
+    <<: *php
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+
+  mysql:
+    image: mysql:9.7
+    restart: unless-stopped
+    ports:
+      # Bound to 127.0.0.1 so the database is only reachable from this machine.
+      - "127.0.0.1:${DB_PORT:-3306}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: "${DB_ROOT_PASSWORD:-root}"
+      MYSQL_DATABASE: "${DB_DATABASE}"
+      MYSQL_USER: "${DB_USERNAME}"
+      MYSQL_PASSWORD: "${DB_PASSWORD}"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # MQTT broker: IoT weather devices publish readings here and Laravel subscribes.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
+    configs:
+      - source: mosquitto-conf
+        target: /mosquitto/config/mosquitto.conf
+    volumes:
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "healthcheck", "-m", "ok"]
+      # Each check is a client connection that shows in the logs, so check
+      # quickly while starting up, then only every 30s.
+      start_period: 20s
+      start_interval: 2s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+# Inline config files, so the broker config lives in this file instead of a new folder.
+configs:
+  mosquitto-conf:
+    content: |
+      # One plain MQTT listener. Local dev only: anonymous clients are allowed,
+      # which is acceptable because the port is published on 127.0.0.1 only.
+      listener 1883
+      protocol mqtt
+      allow_anonymous true
+
+      # Keep retained messages and persistent sessions (QoS 1/2) across restarts.
+      persistence true
+      persistence_location /mosquitto/data/
+      autosave_interval 60
+
+      # Forget offline persistent clients after a day, so the broker's state stays bounded.
+      persistent_client_expiration 1d
+      # Cap queued messages per offline client.
+      max_queued_messages 1000
+
+      log_dest stdout
+      log_type error
+      log_type warning
+      log_type notice
+      log_type information
+
+volumes:
+  mysql-data:
+  redis-data:
+  mosquitto-data:
