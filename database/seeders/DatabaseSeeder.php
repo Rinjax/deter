@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
             ReadingSeeder::class,
             HourlyReadingSeeder::class,
             DeviceHealthReportSeeder::class,
+            DeviceErrorSeeder::class,
         ]);
     }
 }
