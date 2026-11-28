@@ -7,6 +7,8 @@ use App\Enums\AlertStatusEnum;
 use App\Events\AlertOpened;
 use App\Events\AlertResolved;
 use App\Models\Alert;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The alert engine: turns check outcomes into opened, updated and resolved alerts.
@@ -17,18 +19,27 @@ use App\Models\Alert;
  *   (`checks.{check_name}.resolve_after_passes`, else `checks.resolve_after_passes`).
  * - Pass, no open alert: nothing. The common case, so it costs no writes.
  *
- * Safe to repeat: an outcome is only applied if it is newer than the alert's
- * last_evaluated_at, so a retried batch changes nothing and an older batch arriving
- * late can't flip an alert backwards. Times are compared to the second, because
- * that's what the database stores.
+ * Safe to repeat: an outcome is only applied if it is newer than the last one applied
+ * for that device and check, so a retried batch changes nothing and an older batch
+ * arriving late can't flip an alert backwards. With no open alert, "the last one" is
+ * the latest resolved alert, so a late failure can't reopen an alert that has already
+ * resolved. Times are compared to the millisecond, so two messages received in the
+ * same second both count.
  *
- * Opening and resolving dispatch AlertOpened / AlertResolved. This class only keeps the
- * alerts table right; what else happens (broadcasting to live front ends, logging, any
- * future notifications) belongs to those events and their listeners in app/Listeners.
- * Repeat failures dispatch nothing, to keep the noise down at 10k devices.
+ * A batch is applied in one transaction, with its open alerts locked. A second job
+ * for the same alerts (e.g. a readings and a health batch for the same device, both
+ * checking delivery latency) waits for the first instead of overwriting its counts.
+ * The locks are taken in id order, so two jobs can't each hold what the other needs.
+ *
+ * Opening and resolving dispatch AlertOpened / AlertResolved once the transaction
+ * commits, so a batch that fails and is retried announces nothing twice. This class
+ * only keeps the alerts table right; what else happens (broadcasting to live front
+ * ends, logging, any future notifications) belongs to those events and their listeners
+ * in app/Listeners. Repeat failures dispatch nothing, to keep the noise down at 10k devices.
  *
  * If two jobs race to open the same alert, the unique open_key makes the second
- * insert fail. The job retries, finds the open alert, and updates it instead.
+ * insert fail. Its transaction rolls back, the job retries, finds the open alert, and
+ * updates it instead.
  */
 class ApplyCheckOutcomes
 {
@@ -41,21 +52,39 @@ class ApplyCheckOutcomes
             return;
         }
 
-        $openAlerts = $this->openAlertsFor($outcomes);
+        DB::transaction(fn () => $this->apply($outcomes));
+    }
+
+    /**
+     * @param  list<CheckOutcome>  $outcomes
+     */
+    private function apply(array $outcomes): void
+    {
+        $openAlerts = $this->lockOpenAlertsFor($outcomes);
+
+        /** @var array<string, CarbonImmutable>|null $lastResolvedEvaluations Loaded only if a failure has no open alert. */
+        $lastResolvedEvaluations = null;
 
         foreach ($outcomes as $outcome) {
             $key = Alert::openKey($outcome->deviceId, $outcome->checkName);
             $alert = $openAlerts[$key] ?? null;
 
             if ($alert === null) {
-                if (! $outcome->result->passed) {
+                if ($outcome->result->passed) {
+                    continue;
+                }
+
+                $lastResolvedEvaluations ??= $this->lastResolvedEvaluationsFor($outcomes);
+                $lastEvaluatedAt = $lastResolvedEvaluations[$key] ?? null;
+
+                if ($lastEvaluatedAt === null || $outcome->evaluatedAt > $lastEvaluatedAt) {
                     $openAlerts[$key] = $this->open($outcome, $key);
                 }
 
                 continue;
             }
 
-            if ($outcome->evaluatedAt->startOfSecond() <= $alert->last_evaluated_at) {
+            if ($outcome->evaluatedAt <= $alert->last_evaluated_at) {
                 continue;
             }
 
@@ -67,6 +96,10 @@ class ApplyCheckOutcomes
                 if ($alert->consecutive_passes >= $this->resolveAfterPasses($outcome->checkName)) {
                     $this->resolve($alert, $outcome);
                     unset($openAlerts[$key]);
+
+                    if ($lastResolvedEvaluations !== null) {
+                        $lastResolvedEvaluations[$key] = $outcome->evaluatedAt;
+                    }
 
                     continue;
                 }
@@ -83,21 +116,51 @@ class ApplyCheckOutcomes
     }
 
     /**
-     * The open alerts for the devices in this batch, by open_key. One query.
+     * The open alerts for the devices in this batch, by open_key, locked until the
+     * transaction ends. One query.
      *
      * @param  list<CheckOutcome>  $outcomes
      * @return array<string, Alert>
      */
-    private function openAlertsFor(array $outcomes): array
+    private function lockOpenAlertsFor(array $outcomes): array
     {
-        $deviceIds = array_values(array_unique(array_map(fn (CheckOutcome $outcome) => $outcome->deviceId, $outcomes)));
-
         return Alert::query()
             ->where('status', AlertStatusEnum::Open)
-            ->whereIn('device_id', $deviceIds)
+            ->whereIn('device_id', $this->deviceIds($outcomes))
+            ->orderBy('id')
+            ->lockForUpdate()
             ->get()
             ->keyBy('open_key')
             ->all();
+    }
+
+    /**
+     * When each device and check in this batch was last evaluated by an alert that has
+     * since resolved, by open_key. One query.
+     *
+     * @param  list<CheckOutcome>  $outcomes
+     * @return array<string, CarbonImmutable>
+     */
+    private function lastResolvedEvaluationsFor(array $outcomes): array
+    {
+        return Alert::query()
+            ->select('device_id', 'check_name')
+            ->selectRaw('max(last_evaluated_at) as last_evaluated_at')
+            ->where('status', AlertStatusEnum::Resolved)
+            ->whereIn('device_id', $this->deviceIds($outcomes))
+            ->groupBy('device_id', 'check_name')
+            ->get()
+            ->mapWithKeys(fn (Alert $alert) => [Alert::openKey($alert->device_id, $alert->check_name) => $alert->last_evaluated_at])
+            ->all();
+    }
+
+    /**
+     * @param  list<CheckOutcome>  $outcomes
+     * @return list<int|null>
+     */
+    private function deviceIds(array $outcomes): array
+    {
+        return array_values(array_unique(array_map(fn (CheckOutcome $outcome) => $outcome->deviceId, $outcomes)));
     }
 
     private function resolveAfterPasses(string $checkName): int

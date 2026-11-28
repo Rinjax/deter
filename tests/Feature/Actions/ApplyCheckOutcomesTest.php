@@ -11,6 +11,8 @@ use App\Models\Alert;
 use App\Models\Device;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 beforeEach(function () {
@@ -20,16 +22,16 @@ beforeEach(function () {
 });
 
 /**
- * A delivery-latency outcome $seconds after the test's start time.
+ * A delivery-latency outcome $seconds after the test's start time, to the millisecond.
  */
-function latencyOutcome(int $deviceId, CarbonImmutable $start, int $seconds, bool $passed): CheckOutcome
+function latencyOutcome(int $deviceId, CarbonImmutable $start, float $seconds, bool $passed): CheckOutcome
 {
     return new CheckOutcome(
         checkName: 'delivery_latency',
         severity: ErrorSeverityEnum::Warning,
         deviceId: $deviceId,
         result: $passed ? CheckResult::pass() : CheckResult::fail(184, 120),
-        evaluatedAt: $start->addSeconds($seconds),
+        evaluatedAt: $start->addMilliseconds((int) round($seconds * 1000)),
     );
 }
 
@@ -84,7 +86,12 @@ test('resolves after enough passes in a row, and a failure in between resets the
 });
 
 test('a failure after resolving opens a new alert', function () {
-    Alert::factory()->resolved()->create(['device_id' => $this->device->id]);
+    Alert::factory()->resolved()->create([
+        'device_id' => $this->device->id,
+        'check_name' => 'delivery_latency',
+        'opened_at' => $this->start->subHour(),
+        'last_evaluated_at' => $this->start->subMinutes(30),
+    ]);
 
     (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 0, passed: false)]);
 
@@ -109,6 +116,58 @@ test('an older outcome arriving late is ignored', function () {
     (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 30, passed: true)]);
 
     expect(Alert::query()->sole())->consecutive_passes->toBe(0);
+});
+
+test('an older failure arriving after the alert resolved does not reopen it', function () {
+    config(['checks.delivery_latency.resolve_after_passes' => 1]);
+
+    (new ApplyCheckOutcomes)->handle([
+        latencyOutcome($this->device->id, $this->start, 0, passed: false),
+        latencyOutcome($this->device->id, $this->start, 60, passed: true),
+    ]);
+    (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 30, passed: false)]);
+
+    expect(Alert::query()->sole()->status)->toBe(AlertStatusEnum::Resolved);
+});
+
+test('two outcomes received in the same second both count', function () {
+    (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 0.1, passed: false)]);
+    (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 0.6, passed: false)]);
+
+    expect(Alert::query()->sole())
+        ->failure_count->toBe(2)
+        ->last_evaluated_at->format('H:i:s.v')->toBe('12:00:00.600');
+});
+
+test('alert events are dispatched only once the batch commits', function () {
+    $dispatched = 0;
+    Event::listen(AlertOpened::class, function () use (&$dispatched) {
+        $dispatched++;
+    });
+
+    DB::transaction(function () use (&$dispatched) {
+        (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 0, passed: false)]);
+
+        expect($dispatched)->toBe(0);
+    });
+
+    expect($dispatched)->toBe(1);
+});
+
+test('a batch that fails part way rolls back and announces nothing', function () {
+    $dispatched = 0;
+    Event::listen(AlertOpened::class, function () use (&$dispatched) {
+        $dispatched++;
+    });
+
+    // The second outcome is for a device that doesn't exist, so its insert fails.
+    expect(fn () => (new ApplyCheckOutcomes)->handle([
+        latencyOutcome($this->device->id, $this->start, 0, passed: false),
+        latencyOutcome($this->device->id + 1000, $this->start, 0, passed: false),
+    ]))->toThrow(QueryException::class);
+
+    expect(Alert::query()->count())->toBe(0)
+        ->and($dispatched)->toBe(0);
 });
 
 test('alerts are kept separate per device and per check', function () {

@@ -5,6 +5,7 @@ namespace App\Events;
 use App\Models\Alert;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -12,9 +13,10 @@ use Illuminate\Queue\SerializesModels;
  * An alert was opened. Broadcast on the public `alerts` channel as `alert.opened`,
  * for live front ends. The alerts table remains the record.
  *
- * Queued, so a slow broadcaster never holds up an ingest job.
+ * Queued, so a slow broadcaster never holds up an ingest job. Dispatched only once the
+ * alert change commits, so a batch that rolls back announces nothing.
  */
-class AlertOpened implements ShouldBroadcast
+class AlertOpened implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
     use AlertBroadcast, Dispatchable, SerializesModels;
 

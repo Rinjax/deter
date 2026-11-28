@@ -52,6 +52,14 @@ class Alert extends Model
     use HasFactory;
 
     /**
+     * To the millisecond, like the listener's received time, so two messages received in
+     * the same second are told apart (see ApplyCheckOutcomes).
+     *
+     * @var string
+     */
+    protected $dateFormat = 'Y-m-d H:i:s.v';
+
+    /**
      * The value of open_key while an alert is open. System alerts use "system" in place of a device.
      */
     public static function openKey(?int $deviceId, string $checkName): string
