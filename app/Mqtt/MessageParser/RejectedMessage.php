@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Mqtt;
+namespace App\Mqtt\MessageParser;
 
 use App\Enums\RejectionReasonEnum;
 

@@ -1,9 +1,12 @@
 <?php
 
-use App\Console\Commands\ListenForMqttMessages;
+use App\Console\Commands\Mqtt\ListenForMqttMessages;
 use App\Enums\MessageTypeEnum;
+use App\Jobs\IngestHealthReports;
+use App\Jobs\IngestReadings;
 use App\Models\Device;
 use App\Mqtt\IngestClientFactory;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use PhpMqtt\Client\Contracts\MqttClient;
 use PhpMqtt\Client\Exceptions\ConnectingToBrokerFailedException;
@@ -60,6 +63,8 @@ test('builds shared topic filters from the message type', function () {
 });
 
 test('parses each delivered message and logs the rejected ones with their reason', function () {
+    // Tests run the queue synchronously, so without this the job would run too.
+    Bus::fake();
     Device::factory()->create(['device_id' => 'ws-00042']);
 
     $logger = Mockery::spy(LoggerInterface::class);
@@ -93,7 +98,115 @@ test('parses each delivered message and logs the rejected ones with their reason
     $logger->shouldHaveReceived('warning')->with('Message rejected.', Mockery::on(
         fn (array $context) => $context['reason'] === 'unknown_device' && $context['topic'] === 'weather/v1/devices/ws-99999/readings'
     ))->once();
-    $logger->shouldHaveReceived('info')->with('Messages received.', Mockery::on(
+    $logger->shouldHaveReceived('log')->with('info', 'Messages received.', Mockery::on(
         fn (array $context) => $context['counts']['readings'] === 2 && $context['rejected'] === ['unknown_device' => 1]
     ))->once();
+});
+
+/**
+ * A fake client whose loop() runs $deliver with a function that delivers a message,
+ * and a function that runs one loop tick. Then it returns as if interrupted.
+ */
+function fakeClientDelivering(Closure $deliver): MqttClient
+{
+    $client = Mockery::mock(MqttClient::class);
+    $handleMessage = null;
+    $loopTick = null;
+
+    $client->shouldReceive('registerMessageReceivedEventHandler')->andReturnUsing(function (Closure $handler) use (&$handleMessage, $client) {
+        $handleMessage = $handler;
+
+        return $client;
+    });
+    $client->shouldReceive('registerLoopEventHandler')->andReturnUsing(function (Closure $handler) use (&$loopTick, $client) {
+        $loopTick = $handler;
+
+        return $client;
+    });
+    $client->shouldReceive('subscribe');
+    $client->shouldReceive('disconnect');
+    $client->shouldReceive('loop')->andReturnUsing(function () use (&$handleMessage, &$loopTick, $client, $deliver) {
+        $deliver(
+            fn (string $deviceId, string $type, array $payload) => $handleMessage($client, "weather/v1/devices/{$deviceId}/{$type}", json_encode($payload), 1, false),
+            fn () => $loopTick($client, 0.0),
+        );
+    });
+
+    $factory = Mockery::mock(IngestClientFactory::class);
+    $factory->shouldReceive('make')->andReturn($client);
+    app()->instance(IngestClientFactory::class, $factory);
+
+    return $client;
+}
+
+test('dispatches one job per type once the oldest message has waited a second', function () {
+    Bus::fake();
+    $this->freezeTime();
+    Device::factory()->create(['device_id' => 'ws-00042']);
+
+    fakeClientDelivering(function (Closure $deliver, Closure $tick) {
+        $deliver('ws-00042', 'readings', ['ts' => now()->getTimestamp(), 'temp_c' => 21.4]);
+        $deliver('ws-00042', 'readings', ['ts' => now()->getTimestamp(), 'temp_c' => 21.5]);
+        $deliver('ws-00042', 'health', ['ts' => now()->getTimestamp(), 'batt_pct' => 80]);
+        $tick();
+
+        Bus::assertNothingDispatched();
+
+        $this->travel(1)->seconds();
+        $tick();
+    });
+
+    $this->artisan('mqtt:listen')->assertSuccessful();
+
+    Bus::assertDispatchedTimes(IngestReadings::class, 1);
+    Bus::assertDispatched(IngestReadings::class, fn (IngestReadings $job) => count($job->messages) === 2
+        && $job->messages[0]->values['temperature_celsius'] === 21.4);
+    Bus::assertDispatchedTimes(IngestHealthReports::class, 1);
+});
+
+test('sends whatever is still buffered when it stops', function () {
+    Bus::fake();
+    Device::factory()->create(['device_id' => 'ws-00042']);
+
+    fakeClientDelivering(function (Closure $deliver) {
+        $deliver('ws-00042', 'readings', ['ts' => now()->getTimestamp(), 'temp_c' => 21.4]);
+    });
+
+    $this->artisan('mqtt:listen')->assertSuccessful();
+
+    Bus::assertDispatchedTimes(IngestReadings::class, 1);
+});
+
+test('keeps a batch buffered when dispatching fails and retries it later', function () {
+    $this->freezeTime();
+    Device::factory()->create(['device_id' => 'ws-00042']);
+    $logger = Mockery::spy(LoggerInterface::class);
+    Log::shouldReceive('channel')->with('mqtt')->andReturn($logger);
+
+    $dispatched = [];
+    Bus::shouldReceive('dispatch')->andReturnUsing(function (object $job) use (&$dispatched) {
+        if ($dispatched === []) {
+            $dispatched[] = 'failed';
+
+            throw new RuntimeException('Connection refused');
+        }
+
+        $dispatched[] = $job;
+    });
+
+    fakeClientDelivering(function (Closure $deliver, Closure $tick) {
+        $deliver('ws-00042', 'readings', ['ts' => now()->getTimestamp(), 'temp_c' => 21.4]);
+        $this->travel(1)->seconds();
+        $tick(); // fails, stays buffered
+        $tick(); // within the retry wait: not tried again
+        $this->travel(1)->seconds();
+        $tick(); // succeeds
+    });
+
+    $this->artisan('mqtt:listen')->assertSuccessful();
+
+    expect($dispatched)->toHaveCount(2)
+        ->and($dispatched[1])->toBeInstanceOf(IngestReadings::class)
+        ->and($dispatched[1]->messages)->toHaveCount(1);
+    $logger->shouldHaveReceived('error')->with('Could not dispatch a batch; keeping it buffered.', Mockery::any())->once();
 });

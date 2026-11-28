@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Mqtt;
+namespace App\Mqtt\MessageParser;
 
 use App\Enums\DeviceStatusEnum;
 use App\Enums\ErrorSeverityEnum;
@@ -9,6 +9,7 @@ use App\Enums\RejectionReasonEnum;
 use App\Models\DeviceError;
 use App\Models\DeviceHealthReport;
 use App\Models\Reading;
+use App\Mqtt\KnownDevices\KnownDevicesInterface;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -22,7 +23,7 @@ use Illuminate\Validation\Rule;
  * - `ts` is Unix seconds; too old for its retention window is rejected, more than
  *   5 minutes ahead is kept for the clock-skew check only.
  */
-class IncomingMessageParser
+class IncomingMessageParser implements IncomingMessageParserInterface
 {
     /**
      * A full reading is ~90 bytes, so anything near this is not a real device message.

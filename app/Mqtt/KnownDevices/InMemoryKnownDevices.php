@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Mqtt;
+namespace App\Mqtt\KnownDevices;
 
 use App\Models\Device;
 use Carbon\CarbonImmutable;

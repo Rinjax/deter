@@ -3,10 +3,10 @@
 use App\Enums\MessageTypeEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Models\Device;
-use App\Mqtt\IncomingMessage;
-use App\Mqtt\IncomingMessageParser;
-use App\Mqtt\KnownDevicesInterface;
-use App\Mqtt\RejectedMessage;
+use App\Mqtt\KnownDevices\KnownDevicesInterface;
+use App\Mqtt\MessageParser\IncomingMessage;
+use App\Mqtt\MessageParser\IncomingMessageParser;
+use App\Mqtt\MessageParser\RejectedMessage;
 use Carbon\CarbonImmutable;
 
 /** 2026-11-27 12:00:00 UTC */

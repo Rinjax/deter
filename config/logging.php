@@ -81,6 +81,15 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Alert transitions only (opened, resolved), not every failing message, so it stays readable.
+        'alerts' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/alerts.log'),
+            'level' => env('ALERTS_LOG_LEVEL', 'info'),
+            'max_files' => 30,
+            'replace_placeholders' => true,
+        ],
+
         'monthly' => [
             'driver' => 'monthly',
             'path' => storage_path('logs/laravel.log'),

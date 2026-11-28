@@ -1,17 +1,24 @@
 <?php
 
-namespace App\Console\Commands;
+namespace App\Console\Commands\Mqtt;
 
 use App\Enums\MessageTypeEnum;
 use App\Enums\RejectionReasonEnum;
-use App\Mqtt\IncomingMessageParser;
+use App\Jobs\IngestDeviceErrors;
+use App\Jobs\IngestHealthReports;
+use App\Jobs\IngestReadings;
+use App\Jobs\IngestStatusChanges;
 use App\Mqtt\IngestClientFactory;
-use App\Mqtt\KnownDevicesInterface;
-use App\Mqtt\RejectedMessage;
+use App\Mqtt\KnownDevices\KnownDevicesInterface;
+use App\Mqtt\MessageBuffer;
+use App\Mqtt\MessageParser\IncomingMessage;
+use App\Mqtt\MessageParser\IncomingMessageParserInterface;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use PhpMqtt\Client\Contracts\MqttClient;
@@ -26,9 +33,10 @@ use Throwable;
  * Joins the shared subscription group `ingest` for the four device message types, so the broker spreads messages across
  * every running listener. Run one per worker number: `mqtt:listen --worker=1`, `mqtt:listen --worker=2`, ...
  *
- * Each message is stamped with its received time, then checked by IncomingMessageParser
- * (known device, valid payload). Rejected messages are logged and dropped. Batching
- * accepted messages into queued jobs comes next.
+ * Each message is stamped with its received time, then checked by the message parser
+ * (known device, valid payload). Rejected messages are logged and dropped. Accepted
+ * messages are buffered per type and sent to the queue in batches, one job per type
+ * (see MessageBuffer for when a batch is due).
  */
 #[Signature('mqtt:listen
     {
@@ -51,6 +59,17 @@ class ListenForMqttMessages extends Command
     private const int STATS_INTERVAL_SECONDS = 60;
 
     /**
+     * After a failed dispatch (Redis down), wait this long before trying again, so the log
+     * gets one error a second instead of one on every loop tick.
+     */
+    private const int DISPATCH_RETRY_SECONDS = 1;
+
+    /**
+     * Longest payload written to the log with a rejection. Real payloads are around 90 bytes.
+     */
+    private const int LOGGED_PAYLOAD_BYTES = 1024;
+
+    /**
      * Messages received per type since the last stats line, accepted or not.
      *
      * @var array<string, int>
@@ -64,13 +83,30 @@ class ListenForMqttMessages extends Command
      */
     private array $rejectedCounts = [];
 
-    private IncomingMessageParser $parser;
+    /**
+     * Batches dispatched per type since the last stats line.
+     *
+     * @var array<string, int>
+     */
+    private array $dispatchedCounts = [];
+
+    /**
+     * Messages dropped because the buffer was full, since the last stats line.
+     */
+    private int $droppedCount = 0;
+
+    private IncomingMessageParserInterface $parser;
+
+    private MessageBuffer $buffer;
+
+    private ?CarbonImmutable $retryDispatchAt = null;
 
     private float $statsWindowStartedAt;
 
-    public function handle(IngestClientFactory $clientFactory, KnownDevicesInterface $knownDevices, IncomingMessageParser $parser): int
+    public function handle(IngestClientFactory $clientFactory, KnownDevicesInterface $knownDevices, IncomingMessageParserInterface $parser): int
     {
         $this->parser = $parser;
+        $this->buffer = new MessageBuffer;
 
         $worker = filter_var($this->option('worker'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
@@ -121,10 +157,12 @@ class ListenForMqttMessages extends Command
         $this->subscribe($client);
 
         $client->registerLoopEventHandler(function () use ($knownDevices) {
+            $this->dispatchDueBatches();
             $this->refreshKnownDevicesIfDue($knownDevices);
             $this->writeStatsIfDue();
         });
 
+        // Gracefully handle OS shutdown signals
         $this->trap([SIGINT, SIGTERM], function (int $signal) use ($client, $clientId) {
             $this->log()->info('Stopping on signal.', ['client_id' => $clientId, 'signal' => $signal]);
             $client->interrupt();
@@ -135,6 +173,7 @@ class ListenForMqttMessages extends Command
         try {
             $client->loop();
         } catch (MqttClientException $exception) {
+            $this->dispatchEverything();
             $this->writeStats();
             $this->log()->error(
                 'The MQTT loop stopped with an error.',
@@ -144,6 +183,8 @@ class ListenForMqttMessages extends Command
             return self::FAILURE;
         }
 
+        // Messages still buffered when the loop stops would be lost, so send them first.
+        $this->dispatchEverything();
         $this->writeStats();
         $client->disconnect();
         $this->log()->info('Disconnected from the MQTT broker.', ['client_id' => $clientId]);
@@ -172,8 +213,7 @@ class ListenForMqttMessages extends Command
     }
 
     /**
-     * Hand-off point for the ingest pipeline. For now an accepted message is only
-     * logged at debug; batching it into a queued job is the next step.
+     * Parses one message and buffers it if accepted. Jobs are dispatched from the loop handler, not here.
      */
     private function handleMessage(string $topic, string $message, CarbonImmutable $receivedAt): void
     {
@@ -186,7 +226,7 @@ class ListenForMqttMessages extends Command
 
         $result = $this->parser->parse($topic, $message, $receivedAt);
 
-        if ($result instanceof RejectedMessage) {
+        if ($result instanceof \App\Mqtt\MessageParser\RejectedMessage) {
             $this->logRejection($result->reason, $result->detail, $topic, $message);
 
             return;
@@ -204,6 +244,78 @@ class ListenForMqttMessages extends Command
             'received_at' => $receivedAt->toIso8601ZuluString('millisecond'),
             'values' => $result->values,
         ]);
+
+        if (! $this->buffer->add($result)) {
+            $this->droppedCount++;
+        }
+    }
+
+    /**
+     * Dispatches one job for each type that has a batch ready.
+     *
+     * @return bool False if a dispatch failed. The batch stays buffered and is retried later.
+     */
+    private function dispatchDueBatches(bool $all = false): bool
+    {
+        if ($this->retryDispatchAt?->isFuture()) {
+            return false;
+        }
+
+        foreach ($this->buffer->dueTypes($all) as $messageType) {
+            $batch = $this->buffer->nextBatch($messageType);
+
+            try {
+                Bus::dispatch($this->jobFor($messageType, $batch));
+            } catch (Throwable $exception) {
+                $this->retryDispatchAt = CarbonImmutable::now()->addSeconds(self::DISPATCH_RETRY_SECONDS);
+
+
+                $this->log()->error('Could not dispatch a batch; keeping it buffered.', [
+                    'type' => $messageType->value,
+                    'buffered' => $this->buffer->count(),
+                    'error' => $exception->getMessage(),
+                ]);
+
+                return false;
+            }
+
+            $this->buffer->remove($messageType, count($batch));
+            $this->dispatchedCounts[$messageType->value]++;
+        }
+
+        $this->retryDispatchAt = null;
+
+        return true;
+    }
+
+    /**
+     * Used on shutdown. Sends every buffered message, in as many batches as it takes. It
+     * gives up if a dispatch fails, because the queue is down and waiting won't help.
+     */
+    private function dispatchEverything(): void
+    {
+        $this->retryDispatchAt = null;
+
+        while ($this->buffer->count() > 0 && $this->dispatchDueBatches(all: true)) {
+            // Each pass sends up to one batch per type.
+        }
+
+        if ($this->buffer->count() > 0) {
+            $this->log()->critical('Stopped with messages still buffered; they are lost.', ['count' => $this->buffer->count()]);
+        }
+    }
+
+    /**
+     * @param  list<IncomingMessage>  $batch
+     */
+    private function jobFor(MessageTypeEnum $messageType, array $batch): ShouldQueue
+    {
+        return match ($messageType) {
+            MessageTypeEnum::Readings => new IngestReadings($batch),
+            MessageTypeEnum::Status => new IngestStatusChanges($batch),
+            MessageTypeEnum::Health => new IngestHealthReports($batch),
+            MessageTypeEnum::Errors => new IngestDeviceErrors($batch),
+        };
     }
 
     private function logRejection(RejectionReasonEnum $reason, string $detail, string $topic, string $message): void
@@ -214,8 +326,8 @@ class ListenForMqttMessages extends Command
             'reason' => $reason->value,
             'detail' => $detail,
             'topic' => $topic,
-            // Payloads over the size limit are cut short so one bad device can't flood the log.
-            'payload' => Str::limit($message, IncomingMessageParser::MAX_PAYLOAD_BYTES),
+            // Cut short so one device sending huge payloads can't flood the log.
+            'payload' => Str::limit($message, self::LOGGED_PAYLOAD_BYTES),
         ]);
     }
 
@@ -250,10 +362,14 @@ class ListenForMqttMessages extends Command
 
     private function writeStats(): void
     {
-        $this->log()->info('Messages received.', [
+        // Critical when messages were dropped: that only happens if the queue has been down for a while.
+        $this->log()->log($this->droppedCount > 0 ? 'critical' : 'info', 'Messages received.', [
             'seconds' => (int) round(microtime(true) - $this->statsWindowStartedAt),
             'counts' => $this->receivedCounts,
             'rejected' => $this->rejectedCounts,
+            'batches_dispatched' => $this->dispatchedCounts,
+            'buffered' => $this->buffer->count(),
+            'dropped' => $this->droppedCount,
         ]);
 
         $this->resetStats();
@@ -263,6 +379,8 @@ class ListenForMqttMessages extends Command
     {
         $this->receivedCounts = array_fill_keys(array_column(MessageTypeEnum::cases(), 'value'), 0);
         $this->rejectedCounts = [];
+        $this->dispatchedCounts = array_fill_keys(array_column(MessageTypeEnum::cases(), 'value'), 0);
+        $this->droppedCount = 0;
         $this->statsWindowStartedAt = microtime(true);
     }
 

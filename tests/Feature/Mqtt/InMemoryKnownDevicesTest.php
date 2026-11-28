@@ -1,8 +1,8 @@
 <?php
 
 use App\Models\Device;
-use App\Mqtt\InMemoryKnownDevices;
-use App\Mqtt\KnownDevicesInterface;
+use App\Mqtt\KnownDevices\InMemoryKnownDevices;
+use App\Mqtt\KnownDevices\KnownDevicesInterface;
 
 test('maps provisioned device IDs to their database IDs', function () {
     $device = Device::factory()->create(['device_id' => 'ws-00042']);

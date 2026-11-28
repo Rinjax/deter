@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Mqtt;
+namespace App\Mqtt\KnownDevices;
 
 use Illuminate\Container\Attributes\Bind;
 use Illuminate\Container\Attributes\Singleton;
