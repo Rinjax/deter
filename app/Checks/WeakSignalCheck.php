@@ -10,7 +10,7 @@ use App\Mqtt\MessageParser\IncomingMessage;
  * negative, so lower is weaker: -110 is weaker than -100. Skipped when the report has
  * no signal value.
  */
-class WeakSignalCheck implements MessageCheck
+class WeakSignalCheck implements MessageCheckInterface
 {
     public function name(): string
     {

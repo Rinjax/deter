@@ -15,7 +15,7 @@ class RunMessageChecks
      * and list it under the types whose messages carry what it checks. Every type is
      * listed, even with no checks, so a new message type has to be added here.
      *
-     * @var array<string, list<class-string<MessageCheck>>>
+     * @var array<string, list<class-string<MessageCheckInterface>>>
      */
     private const array CHECKS = [
         MessageTypeEnum::Readings->value => [
@@ -41,7 +41,7 @@ class RunMessageChecks
      */
     public function handle(array $messages): array
     {
-        /** @var array<string, list<MessageCheck>> $checksByType */
+        /** @var array<string, list<MessageCheckInterface>> $checksByType */
         $checksByType = [];
         $outcomes = [];
 

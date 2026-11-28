@@ -12,7 +12,7 @@ use App\Mqtt\MessageParser\IncomingMessage;
  * The failure records no value or threshold: those are numbers, and a version isn't one.
  * The device's own firmware shows which version it's on.
  */
-class OldFirmwareCheck implements MessageCheck
+class OldFirmwareCheck implements MessageCheckInterface
 {
     public function name(): string
     {

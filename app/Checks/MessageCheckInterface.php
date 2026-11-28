@@ -9,7 +9,7 @@ use App\Mqtt\MessageParser\IncomingMessage;
  * A check run on each incoming message, inside the ingest jobs. Which message types
  * a check runs on is listed in RunMessageChecks.
  */
-interface MessageCheck
+interface MessageCheckInterface
 {
     /**
      * Stored as alerts.check_name, e.g. 'delivery_latency'.

@@ -9,7 +9,7 @@ use App\Mqtt\MessageParser\IncomingMessage;
  * Fails when a health report's battery is below the threshold. Skipped when the report
  * has no battery level, e.g. a mains-powered station.
  */
-class LowBatteryCheck implements MessageCheck
+class LowBatteryCheck implements MessageCheckInterface
 {
     public function name(): string
     {

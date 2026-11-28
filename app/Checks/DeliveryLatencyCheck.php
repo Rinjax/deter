@@ -12,7 +12,7 @@ use App\Mqtt\MessageParser\IncomingMessage;
  * the network, not our own processing (that's the queue-lag check). A device clock that
  * is wrong also shows up here, since it can't be told apart from a slow network.
  */
-class DeliveryLatencyCheck implements MessageCheck
+class DeliveryLatencyCheck implements MessageCheckInterface
 {
     public function name(): string
     {
