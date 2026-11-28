@@ -21,6 +21,7 @@ class DeviceSeeder extends Seeder
         Device::factory()
             ->count(self::DEVICE_COUNT)
             ->withHealth()
+            ->withMixedStatus()
             ->sequence(fn ($sequence) => [
                 'device_id' => sprintf('ws-%05d', $sequence->index + 1),
             ])
