@@ -4,5 +4,6 @@
 
         <livewire:device-status-stats />
         <livewire:fleet-health-stats />
+        <livewire:weather-warnings />
     </div>
 </x-layouts::app>
