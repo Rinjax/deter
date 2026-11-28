@@ -68,21 +68,21 @@ new class extends Component {
     }
 }; ?>
 
-{{-- Same square cards as the status cards, but not links: there is no page to filter yet. --}}
-<div class="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap">
+{{-- Two by two beside the status pie, the rows sharing its height. Not links: there is no page to filter yet. --}}
+<div class="grid grid-cols-2 grid-rows-2 gap-4">
     @foreach ([
         ['key' => 'open-alerts', 'label' => __('Open alerts'), 'dot' => 'bg-amber-400', 'count' => $this->openAlerts],
         ['key' => 'errors-today', 'label' => __('Errors (24h)'), 'dot' => 'bg-orange-500', 'count' => $this->errorsToday],
         ['key' => 'low-battery', 'label' => __('Low battery'), 'dot' => 'bg-yellow-300', 'count' => $this->lowBattery],
         ['key' => 'stale', 'label' => __('Stale devices'), 'dot' => 'bg-zinc-400', 'count' => $this->stale],
     ] as $card)
-        <flux:card class="flex aspect-square flex-col sm:w-56" data-test="{{ $card['key'] }}-card">
+        <flux:card class="flex min-h-32 flex-col sm:w-56" data-test="{{ $card['key'] }}-card">
             <div class="flex items-center justify-center gap-2">
                 <span class="size-3 rounded-full {{ $card['dot'] }}"></span>
                 <flux:text class="text-lg">{{ $card['label'] }}</flux:text>
             </div>
 
-            <div class="flex flex-1 items-center justify-center text-6xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="{{ $card['key'] }}-count">
+            <div class="flex flex-1 items-center justify-center text-5xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="{{ $card['key'] }}-count">
                 {{ number_format($card['count']) }}
             </div>
         </flux:card>
