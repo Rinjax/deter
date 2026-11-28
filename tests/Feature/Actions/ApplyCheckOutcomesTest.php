@@ -12,8 +12,6 @@ use App\Models\Device;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Log;
-use Psr\Log\LoggerInterface;
 
 beforeEach(function () {
     config(['checks.delivery_latency.resolve_after_passes' => 3]);
@@ -41,10 +39,7 @@ test('passing with no open alert writes nothing', function () {
     expect(Alert::query()->count())->toBe(0);
 });
 
-test('a failure opens an alert and logs it', function () {
-    $logger = Mockery::spy(LoggerInterface::class);
-    Log::shouldReceive('channel')->with('alerts')->andReturn($logger);
-
+test('a failure opens an alert', function () {
     (new ApplyCheckOutcomes)->handle([latencyOutcome($this->device->id, $this->start, 0, passed: false)]);
 
     expect(Alert::query()->sole())
@@ -54,7 +49,6 @@ test('a failure opens an alert and logs it', function () {
         ->failure_count->toBe(1)
         ->measured_value->toBe(184.0)
         ->threshold->toBe(120.0);
-    $logger->shouldHaveReceived('log')->with('warning', 'Alert opened.', Mockery::any())->once();
 });
 
 test('further failures update the same alert', function () {

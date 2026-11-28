@@ -2,7 +2,7 @@
 
 namespace App\Checks;
 
-use App\Enums\ErrorSeverityEnum;
+use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
@@ -16,9 +16,9 @@ class LowBatteryCheck implements MessageCheckInterface
         return 'low_battery';
     }
 
-    public function severity(): ErrorSeverityEnum
+    public function messageTypes(): array
     {
-        return ErrorSeverityEnum::from(config('checks.low_battery.severity'));
+        return [MessageTypeEnum::Health];
     }
 
     public function evaluate(IncomingMessage $message): ?CheckResult

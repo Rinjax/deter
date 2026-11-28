@@ -2,53 +2,35 @@
 
 namespace App\Checks;
 
-use App\Enums\MessageTypeEnum;
+use App\Enums\ErrorSeverityEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
- * Runs the checks listed for each message's type, for every message in a batch.
+ * Runs the checks enabled in config/checks.php on every message in a batch. Each check
+ * only runs on the message types it lists; its severity comes from its config block.
  */
 class RunMessageChecks
 {
-    /**
-     * The checks run on each message type. To add a check, write a MessageCheck class
-     * and list it under the types whose messages carry what it checks. Every type is
-     * listed, even with no checks, so a new message type has to be added here.
-     *
-     * @var array<string, list<class-string<MessageCheckInterface>>>
-     */
-    private const array CHECKS = [
-        MessageTypeEnum::Readings->value => [
-            DeliveryLatencyCheck::class,
-        ],
-        MessageTypeEnum::Status->value => [
-            DeliveryLatencyCheck::class,
-        ],
-        MessageTypeEnum::Health->value => [
-            DeliveryLatencyCheck::class,
-            LowBatteryCheck::class,
-            WeakSignalCheck::class,
-            OldFirmwareCheck::class,
-        ],
-        MessageTypeEnum::Errors->value => [
-            DeliveryLatencyCheck::class,
-        ],
-    ];
-
     /**
      * @param  list<IncomingMessage>  $messages
      * @return list<CheckOutcome> In the same order as the messages.
      */
     public function handle(array $messages): array
     {
+        /** @var list<MessageCheckInterface> $checks */
+        $checks = array_map(app(...), config('checks.enabled'));
+
         /** @var array<string, list<MessageCheckInterface>> $checksByType */
         $checksByType = [];
         $outcomes = [];
 
         foreach ($messages as $message) {
-            $checks = $checksByType[$message->type->value] ??= array_map(app(...), self::CHECKS[$message->type->value]);
+            $checksForType = $checksByType[$message->type->value] ??= array_values(array_filter(
+                $checks,
+                fn (MessageCheckInterface $check) => in_array($message->type, $check->messageTypes(), true),
+            ));
 
-            foreach ($checks as $check) {
+            foreach ($checksForType as $check) {
                 $result = $check->evaluate($message);
 
                 if ($result === null) {
@@ -57,7 +39,7 @@ class RunMessageChecks
 
                 $outcomes[] = new CheckOutcome(
                     checkName: $check->name(),
-                    severity: $check->severity(),
+                    severity: ErrorSeverityEnum::from(config("checks.{$check->name()}.severity")),
                     deviceId: $message->deviceId,
                     result: $result,
                     evaluatedAt: $message->receivedAt,

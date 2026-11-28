@@ -1,5 +1,10 @@
 <?php
 
+use App\Checks\DeliveryLatencyCheck;
+use App\Checks\LowBatteryCheck;
+use App\Checks\OldFirmwareCheck;
+use App\Checks\WeakSignalCheck;
+
 /*
 | Settings for the checks run on incoming device messages. A failing check opens
 | an alert; it resolves after that check's `resolve_after_passes` passes in a row.
@@ -8,6 +13,15 @@
 | one of: warning, error, critical.
 */
 return [
+
+    // The checks run on incoming messages, in this order. Each one says which message
+    // types it runs on. To add a check, write a MessageCheckInterface class and list it here.
+    'enabled' => [
+        DeliveryLatencyCheck::class,
+        LowBatteryCheck::class,
+        WeakSignalCheck::class,
+        OldFirmwareCheck::class,
+    ],
 
     // Used by any check whose block doesn't set its own.
     'resolve_after_passes' => (int) env('CHECKS_RESOLVE_AFTER_PASSES', 5),

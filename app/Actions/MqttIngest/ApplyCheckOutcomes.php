@@ -7,7 +7,6 @@ use App\Enums\AlertStatusEnum;
 use App\Events\AlertOpened;
 use App\Events\AlertResolved;
 use App\Models\Alert;
-use Illuminate\Support\Facades\Log;
 
 /**
  * The alert engine: turns check outcomes into opened, updated and resolved alerts.
@@ -23,8 +22,10 @@ use Illuminate\Support\Facades\Log;
  * late can't flip an alert backwards. Times are compared to the second, because
  * that's what the database stores.
  *
- * Opening and resolving also dispatch AlertOpened / AlertResolved, which broadcast to
- * live front ends. Repeat failures don't, to keep the noise down at 10k devices.
+ * Opening and resolving dispatch AlertOpened / AlertResolved. This class only keeps the
+ * alerts table right; what else happens (broadcasting to live front ends, logging, any
+ * future notifications) belongs to those events and their listeners in app/Listeners.
+ * Repeat failures dispatch nothing, to keep the noise down at 10k devices.
  *
  * If two jobs race to open the same alert, the unique open_key makes the second
  * insert fail. The job retries, finds the open alert, and updates it instead.
@@ -121,14 +122,6 @@ class ApplyCheckOutcomes
             'threshold' => $outcome->result->threshold,
         ]);
 
-        Log::channel('alerts')->log($outcome->severity->value, 'Alert opened.', [
-            'alert_id' => $alert->id,
-            'check' => $outcome->checkName,
-            'device_id' => $outcome->deviceId,
-            'measured_value' => $outcome->result->measuredValue,
-            'threshold' => $outcome->result->threshold,
-        ]);
-
         AlertOpened::dispatch($alert);
 
         return $alert;
@@ -140,13 +133,6 @@ class ApplyCheckOutcomes
         $alert->open_key = null;
         $alert->resolved_at = $outcome->evaluatedAt;
         $alert->save();
-
-        Log::channel('alerts')->info('Alert resolved.', [
-            'alert_id' => $alert->id,
-            'check' => $alert->check_name,
-            'device_id' => $alert->device_id,
-            'failure_count' => $alert->failure_count,
-        ]);
 
         AlertResolved::dispatch($alert);
     }

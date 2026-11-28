@@ -6,6 +6,7 @@ use App\Checks\LowBatteryCheck;
 use App\Checks\OldFirmwareCheck;
 use App\Checks\RunMessageChecks;
 use App\Checks\WeakSignalCheck;
+use App\Enums\ErrorSeverityEnum;
 use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 use Carbon\CarbonImmutable;
@@ -134,6 +135,22 @@ test('each message type runs its own list of checks', function () {
 
     expect($checkNames((new RunMessageChecks)->handle([$reading])))->toBe(['delivery_latency'])
         ->and($checkNames((new RunMessageChecks)->handle([$health])))->toBe(['delivery_latency', 'low_battery', 'weak_signal', 'old_firmware']);
+});
+
+test('only the checks enabled in config run', function () {
+    config(['checks.enabled' => [LowBatteryCheck::class]]);
+
+    $outcomes = (new RunMessageChecks)->handle([healthMessage(['battery_percent' => 50, 'rssi_dbm' => -70])]);
+
+    expect(array_map(fn (CheckOutcome $outcome) => $outcome->checkName, $outcomes))->toBe(['low_battery']);
+});
+
+test('an outcome takes its severity from the check config', function () {
+    config(['checks.low_battery.severity' => 'critical']);
+
+    $outcomes = (new RunMessageChecks)->handle([healthMessage(['battery_percent' => 5])]);
+
+    expect(collect($outcomes)->firstWhere('checkName', 'low_battery')->severity)->toBe(ErrorSeverityEnum::Critical);
 });
 
 test('a skipped check gives no outcome', function () {

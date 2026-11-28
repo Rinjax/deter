@@ -2,7 +2,7 @@
 
 namespace App\Checks;
 
-use App\Enums\ErrorSeverityEnum;
+use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
@@ -17,9 +17,9 @@ class WeakSignalCheck implements MessageCheckInterface
         return 'weak_signal';
     }
 
-    public function severity(): ErrorSeverityEnum
+    public function messageTypes(): array
     {
-        return ErrorSeverityEnum::from(config('checks.weak_signal.severity'));
+        return [MessageTypeEnum::Health];
     }
 
     public function evaluate(IncomingMessage $message): ?CheckResult

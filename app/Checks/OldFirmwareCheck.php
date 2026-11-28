@@ -2,7 +2,7 @@
 
 namespace App\Checks;
 
-use App\Enums\ErrorSeverityEnum;
+use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
@@ -19,9 +19,9 @@ class OldFirmwareCheck implements MessageCheckInterface
         return 'old_firmware';
     }
 
-    public function severity(): ErrorSeverityEnum
+    public function messageTypes(): array
     {
-        return ErrorSeverityEnum::from(config('checks.old_firmware.severity'));
+        return [MessageTypeEnum::Health];
     }
 
     public function evaluate(IncomingMessage $message): ?CheckResult
