@@ -3,7 +3,6 @@
 namespace App\Checks;
 
 use App\Enums\ErrorSeverityEnum;
-use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
@@ -23,11 +22,6 @@ class DeliveryLatencyCheck implements MessageCheck
     public function severity(): ErrorSeverityEnum
     {
         return ErrorSeverityEnum::from(config('checks.delivery_latency.severity'));
-    }
-
-    public function appliesTo(MessageTypeEnum $type): bool
-    {
-        return true;
     }
 
     public function evaluate(IncomingMessage $message): CheckResult

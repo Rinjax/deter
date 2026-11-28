@@ -2,20 +2,36 @@
 
 namespace App\Checks;
 
+use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
- * Runs every message check that applies to each message in a batch.
+ * Runs the checks listed for each message's type, for every message in a batch.
  */
 class RunMessageChecks
 {
     /**
-     * To add a check, write a MessageCheck class and list it here.
+     * The checks run on each message type. To add a check, write a MessageCheck class
+     * and list it under the types whose messages carry what it checks. Every type is
+     * listed, even with no checks, so a new message type has to be added here.
      *
-     * @var list<class-string<MessageCheck>>
+     * @var array<string, list<class-string<MessageCheck>>>
      */
     private const array CHECKS = [
-        DeliveryLatencyCheck::class,
+        MessageTypeEnum::Readings->value => [
+            DeliveryLatencyCheck::class,
+        ],
+        MessageTypeEnum::Status->value => [
+            DeliveryLatencyCheck::class,
+        ],
+        MessageTypeEnum::Health->value => [
+            DeliveryLatencyCheck::class,
+            LowBatteryCheck::class,
+            WeakSignalCheck::class,
+        ],
+        MessageTypeEnum::Errors->value => [
+            DeliveryLatencyCheck::class,
+        ],
     ];
 
     /**
@@ -24,20 +40,27 @@ class RunMessageChecks
      */
     public function handle(array $messages): array
     {
-        $checks = array_map(app(...), self::CHECKS);
+        /** @var array<string, list<MessageCheck>> $checksByType */
+        $checksByType = [];
         $outcomes = [];
 
         foreach ($messages as $message) {
+            $checks = $checksByType[$message->type->value] ??= array_map(app(...), self::CHECKS[$message->type->value]);
+
             foreach ($checks as $check) {
-                if ($check->appliesTo($message->type)) {
-                    $outcomes[] = new CheckOutcome(
-                        checkName: $check->name(),
-                        severity: $check->severity(),
-                        deviceId: $message->deviceId,
-                        result: $check->evaluate($message),
-                        evaluatedAt: $message->receivedAt,
-                    );
+                $result = $check->evaluate($message);
+
+                if ($result === null) {
+                    continue;
                 }
+
+                $outcomes[] = new CheckOutcome(
+                    checkName: $check->name(),
+                    severity: $check->severity(),
+                    deviceId: $message->deviceId,
+                    result: $result,
+                    evaluatedAt: $message->receivedAt,
+                );
             }
         }
 

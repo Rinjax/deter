@@ -1,19 +1,39 @@
 <?php
 
 /*
-| Thresholds for the checks run on incoming device messages. A failing check opens
-| an alert; it resolves after `resolve_after_passes` passes in a row.
+| Settings for the checks run on incoming device messages. A failing check opens
+| an alert; it resolves after that check's `resolve_after_passes` passes in a row.
 |
-| Severity is one of: warning, error, critical.
+| Each check has its own block, keyed by its name (alerts.check_name). Severity is
+| one of: warning, error, critical.
 */
 return [
 
+    // Used by any check whose block doesn't set its own.
     'resolve_after_passes' => (int) env('CHECKS_RESOLVE_AFTER_PASSES', 5),
 
     // Network delay: the listener received the message too long after the device's `ts`.
     'delivery_latency' => [
         'threshold_seconds' => (int) env('CHECKS_DELIVERY_LATENCY_SECONDS', 120),
-        'severity' => 'warning',
+        'severity' => env('CHECKS_DELIVERY_LATENCY_SEVERITY', 'warning'),
+        // Readings arrive every 60s, so 5 passes is about 5 minutes.
+        'resolve_after_passes' => (int) env('CHECKS_DELIVERY_LATENCY_RESOLVE_AFTER_PASSES', 5),
+    ],
+
+    // Health reports only. Battery below this percentage.
+    'low_battery' => [
+        'threshold_percent' => (int) env('CHECKS_LOW_BATTERY_PERCENT', 20),
+        'severity' => env('CHECKS_LOW_BATTERY_SEVERITY', 'warning'),
+        // Health reports arrive every 15 minutes, so 1 pass is the next healthy report.
+        'resolve_after_passes' => (int) env('CHECKS_LOW_BATTERY_RESOLVE_AFTER_PASSES', 1),
+    ],
+
+    // Health reports only. Signal (RSSI) below this, in dBm. Lower is weaker.
+    'weak_signal' => [
+        'threshold_dbm' => (int) env('CHECKS_WEAK_SIGNAL_DBM', -100),
+        'severity' => env('CHECKS_WEAK_SIGNAL_SEVERITY', 'warning'),
+        // Health reports arrive every 15 minutes, so 2 passes is about 30 minutes.
+        'resolve_after_passes' => (int) env('CHECKS_WEAK_SIGNAL_RESOLVE_AFTER_PASSES', 2),
     ],
 
 ];

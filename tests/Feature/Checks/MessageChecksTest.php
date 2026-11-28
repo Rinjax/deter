@@ -1,6 +1,10 @@
 <?php
 
+use App\Checks\CheckOutcome;
 use App\Checks\DeliveryLatencyCheck;
+use App\Checks\LowBatteryCheck;
+use App\Checks\RunMessageChecks;
+use App\Checks\WeakSignalCheck;
 use App\Enums\MessageTypeEnum;
 use App\Mqtt\MessageParser\IncomingMessage;
 use Carbon\CarbonImmutable;
@@ -40,4 +44,75 @@ test('a failure records the measured value and the threshold', function () {
 
     expect($result->measuredValue)->toBe(184.25)
         ->and($result->threshold)->toBe(120.0);
+});
+
+function healthMessage(array $values): IncomingMessage
+{
+    $receivedAt = CarbonImmutable::parse('2026-11-28 12:00:00');
+
+    return new IncomingMessage(
+        type: MessageTypeEnum::Health,
+        deviceId: 1,
+        deviceIdentifier: 'ws-00001',
+        occurredAt: $receivedAt,
+        receivedAt: $receivedAt,
+        values: ['battery_percent' => null, 'rssi_dbm' => null, 'firmware' => null, 'uptime_seconds' => null, ...$values],
+    );
+}
+
+test('low battery fails only below its threshold', function (int $battery, bool $passes) {
+    config(['checks.low_battery.threshold_percent' => 20]);
+
+    expect((new LowBatteryCheck)->evaluate(healthMessage(['battery_percent' => $battery]))->passed)->toBe($passes);
+})->with([
+    'full' => [100, true],
+    'exactly at the threshold' => [20, true],
+    'just under' => [19, false],
+    'empty' => [0, false],
+]);
+
+test('weak signal fails only below its threshold', function (int $rssi, bool $passes) {
+    config(['checks.weak_signal.threshold_dbm' => -100]);
+
+    expect((new WeakSignalCheck)->evaluate(healthMessage(['rssi_dbm' => $rssi]))->passed)->toBe($passes);
+})->with([
+    'strong' => [-55, true],
+    'exactly at the threshold' => [-100, true],
+    'just under' => [-101, false],
+    'very weak' => [-130, false],
+]);
+
+test('battery and signal failures record the value and threshold', function () {
+    config(['checks.low_battery.threshold_percent' => 20, 'checks.weak_signal.threshold_dbm' => -100]);
+    $message = healthMessage(['battery_percent' => 7, 'rssi_dbm' => -112]);
+
+    expect((new LowBatteryCheck)->evaluate($message))
+        ->measuredValue->toBe(7.0)
+        ->threshold->toBe(20.0)
+        ->and((new WeakSignalCheck)->evaluate($message))
+        ->measuredValue->toBe(-112.0)
+        ->threshold->toBe(-100.0);
+});
+
+test('battery and signal checks skip a report without those values', function () {
+    $message = healthMessage([]);
+
+    expect((new LowBatteryCheck)->evaluate($message))->toBeNull()
+        ->and((new WeakSignalCheck)->evaluate($message))->toBeNull();
+});
+
+test('each message type runs its own list of checks', function () {
+    $reading = messageSentSecondsAgo(1);
+    $health = healthMessage(['battery_percent' => 50, 'rssi_dbm' => -70]);
+
+    $checkNames = fn (array $outcomes) => array_map(fn (CheckOutcome $outcome) => $outcome->checkName, $outcomes);
+
+    expect($checkNames((new RunMessageChecks)->handle([$reading])))->toBe(['delivery_latency'])
+        ->and($checkNames((new RunMessageChecks)->handle([$health])))->toBe(['delivery_latency', 'low_battery', 'weak_signal']);
+});
+
+test('a skipped check gives no outcome', function () {
+    $outcomes = (new RunMessageChecks)->handle([healthMessage(['rssi_dbm' => -70])]);
+
+    expect(array_map(fn (CheckOutcome $outcome) => $outcome->checkName, $outcomes))->toBe(['delivery_latency', 'weak_signal']);
 });

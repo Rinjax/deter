@@ -5,14 +5,18 @@ use App\Checks\CheckOutcome;
 use App\Checks\CheckResult;
 use App\Enums\AlertStatusEnum;
 use App\Enums\ErrorSeverityEnum;
+use App\Events\AlertOpened;
+use App\Events\AlertResolved;
 use App\Models\Alert;
 use App\Models\Device;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Psr\Log\LoggerInterface;
 
 beforeEach(function () {
-    config(['checks.resolve_after_passes' => 3]);
+    config(['checks.delivery_latency.resolve_after_passes' => 3]);
     $this->device = Device::factory()->create();
     $this->start = CarbonImmutable::parse('2026-11-28 12:00:00');
 });
@@ -127,4 +131,61 @@ test('alerts are kept separate per device and per check', function () {
         "{$other->id}:delivery_latency",
         "{$this->device->id}:other_check",
     ])->sort()->values()->all());
+});
+
+test('opening and resolving an alert broadcast events, repeat failures do not', function () {
+    Event::fake([AlertOpened::class, AlertResolved::class]);
+    config(['checks.delivery_latency.resolve_after_passes' => 1]);
+
+    (new ApplyCheckOutcomes)->handle([
+        latencyOutcome($this->device->id, $this->start, 0, passed: false),
+        latencyOutcome($this->device->id, $this->start, 60, passed: false),
+        latencyOutcome($this->device->id, $this->start, 120, passed: true),
+    ]);
+
+    Event::assertDispatchedTimes(AlertOpened::class, 1);
+    Event::assertDispatchedTimes(AlertResolved::class, 1);
+});
+
+test('alert events broadcast on the alerts channel with the alert and its device', function () {
+    $alert = Alert::factory()->create([
+        'device_id' => $this->device->id,
+        'check_name' => 'low_battery',
+        'measured_value' => 7,
+        'threshold' => 20,
+    ]);
+
+    $event = new AlertOpened($alert);
+
+    expect($event)->toBeInstanceOf(ShouldBroadcast::class)
+        ->and($event->broadcastOn()->name)->toBe('alerts')
+        ->and($event->broadcastAs())->toBe('alert.opened')
+        ->and((new AlertResolved($alert))->broadcastAs())->toBe('alert.resolved')
+        ->and($event->broadcastWith())->toMatchArray([
+            'id' => $alert->id,
+            'check_name' => 'low_battery',
+            'device' => ['device_id' => $this->device->device_id, 'name' => $this->device->name],
+            'measured_value' => 7.0,
+            'threshold' => 20.0,
+            'resolved_at' => null,
+        ]);
+});
+
+test('each check resolves after its own number of passes, or the default when it sets none', function () {
+    config(['checks.resolve_after_passes' => 2, 'checks.low_battery.resolve_after_passes' => 1]);
+
+    $outcome = fn (string $check, int $seconds, bool $passed) => new CheckOutcome(
+        $check, ErrorSeverityEnum::Warning, $this->device->id,
+        $passed ? CheckResult::pass() : CheckResult::fail(10, 20), $this->start->addSeconds($seconds),
+    );
+
+    (new ApplyCheckOutcomes)->handle([
+        $outcome('low_battery', 0, false),
+        $outcome('unconfigured_check', 0, false),
+        $outcome('low_battery', 60, true),
+        $outcome('unconfigured_check', 60, true),
+    ]);
+
+    expect(Alert::query()->where('check_name', 'low_battery')->sole()->status)->toBe(AlertStatusEnum::Resolved)
+        ->and(Alert::query()->where('check_name', 'unconfigured_check')->sole()->status)->toBe(AlertStatusEnum::Open);
 });
