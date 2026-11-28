@@ -23,34 +23,64 @@ new class extends Component {
             ->all();
     }
 
+    /**
+     * One pie slice per status, each with its count and the map filtered to it.
+     *
+     * @return list<array{status: string, label: string, colour: string, count: int, url: string}>
+     */
+    #[Computed]
+    public function slices(): array
+    {
+        return array_map(fn (array $slice) => $slice + [
+            'count' => $this->count(DeviceStatusEnum::from($slice['status'])),
+            'url' => route('map', ['status' => $slice['status']]),
+        ], [
+            ['status' => DeviceStatusEnum::Online->value, 'label' => __('Online'), 'colour' => '#22c55e'],
+            ['status' => DeviceStatusEnum::Offline->value, 'label' => __('Offline'), 'colour' => '#ef4444'],
+        ]);
+    }
+
     public function count(DeviceStatusEnum $status): int
     {
         return $this->counts[$status->value] ?? 0;
     }
 }; ?>
 
-{{-- Square cards: two across on phones, a fixed 14rem from sm up so they stay square on wide screens. --}}
-<div class="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap">
-    @foreach ([
-        ['status' => DeviceStatusEnum::Online, 'label' => __('Online devices'), 'dot' => 'bg-green-400'],
-        ['status' => DeviceStatusEnum::Offline, 'label' => __('Offline devices'), 'dot' => 'bg-red-500'],
-    ] as $card)
-        <a
-            href="{{ route('map', ['status' => $card['status']->value]) }}"
-            wire:navigate
-            data-test="{{ $card['status']->value }}-card"
-            class="aspect-square rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-56"
-        >
-            <flux:card class="flex h-full flex-col transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-700">
-                <div class="flex items-center justify-center gap-2">
-                    <span class="size-3 rounded-full {{ $card['dot'] }}"></span>
-                    <flux:text class="text-lg">{{ $card['label'] }}</flux:text>
-                </div>
+{{-- Full width on phones, capped from there like the weather warnings card. --}}
+<flux:card class="flex w-full max-w-xl flex-col gap-4" data-test="device-status">
+    <flux:heading size="xl">{{ __('Device status') }}</flux:heading>
 
-                <div class="flex flex-1 items-center justify-center text-6xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="{{ $card['status']->value }}-count">
-                    {{ number_format($this->count($card['status'])) }}
-                </div>
-            </flux:card>
-        </a>
-    @endforeach
-</div>
+    @if (array_sum(array_column($this->slices, 'count')) === 0)
+        <flux:text class="flex h-48 items-center justify-center text-lg">{{ __('No devices yet') }}</flux:text>
+    @else
+        <div class="flex flex-col items-center gap-6 sm:flex-row">
+            {{-- Clicking a slice opens the map filtered to that status, like the links beside it. --}}
+            <div
+                wire:ignore
+                x-data="pieChart(@js($this->slices))"
+                class="relative size-48 shrink-0"
+            >
+                <canvas x-ref="canvas" role="img" aria-label="{{ __('Online and offline devices') }}"></canvas>
+            </div>
+
+            <ul class="flex w-full flex-col gap-1">
+                @foreach ($this->slices as $slice)
+                    <li>
+                        <a
+                            href="{{ $slice['url'] }}"
+                            wire:navigate
+                            data-test="{{ $slice['status'] }}-card"
+                            class="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-accent dark:hover:bg-zinc-700"
+                        >
+                            <span class="size-3 shrink-0 rounded-full" style="background-color: {{ $slice['colour'] }}"></span>
+                            <flux:text class="flex-1 text-lg">{{ $slice['label'] }}</flux:text>
+                            <span class="text-3xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="{{ $slice['status'] }}-count">
+                                {{ number_format($slice['count']) }}
+                            </span>
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+</flux:card>
