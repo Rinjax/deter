@@ -86,6 +86,24 @@ test('a reading that took too long to arrive opens a delivery-latency alert', fu
         ->threshold->toBe(120.0);
 });
 
+test('a sudden temperature jump from the previous reading opens an alert', function () {
+    $now = CarbonImmutable::now();
+
+    (new IngestReadings([readingMessage($this->device->id, $now->subMinute(), ['temperature_celsius' => 18.0])]))
+        ->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+
+    expect(Alert::query()->count())->toBe(0);
+
+    (new IngestReadings([readingMessage($this->device->id, $now, ['temperature_celsius' => 29.0])]))
+        ->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+
+    expect(Alert::query()->sole())
+        ->check_name->toBe('temperature_jump')
+        ->device_id->toBe($this->device->id)
+        ->measured_value->toBe(11.0)
+        ->threshold->toBe(10.0);
+});
+
 test('records each device as last seen at its latest received time, in one command', function () {
     $other = Device::factory()->create(['device_id' => 'ws-00043']);
     $now = CarbonImmutable::now();

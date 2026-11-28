@@ -3,6 +3,7 @@
 use App\Checks\DeliveryLatencyCheck;
 use App\Checks\LowBatteryCheck;
 use App\Checks\OldFirmwareCheck;
+use App\Checks\TemperatureJumpCheck;
 use App\Checks\WeakSignalCheck;
 
 /*
@@ -21,6 +22,7 @@ return [
         LowBatteryCheck::class,
         WeakSignalCheck::class,
         OldFirmwareCheck::class,
+        TemperatureJumpCheck::class,
     ],
 
     // Used by any check whose block doesn't set its own.
@@ -56,5 +58,14 @@ return [
         'severity' => env('CHECKS_OLD_FIRMWARE_SEVERITY', 'warning'),
         // The next health report after an update shows the new version, so 1 pass is enough.
         'resolve_after_passes' => (int) env('CHECKS_OLD_FIRMWARE_RESOLVE_AFTER_PASSES', 1),
+    ],
+
+    // Readings only. Temperature changed by more than this since the device's previous
+    // reading, up or down, e.g. 18°C then 29°C.
+    'temperature_jump' => [
+        'threshold_celsius' => (float) env('CHECKS_TEMPERATURE_JUMP_CELSIUS', 10),
+        'severity' => env('CHECKS_TEMPERATURE_JUMP_SEVERITY', 'warning'),
+        // Readings arrive every 60s, so 5 passes is about 5 minutes of steady readings.
+        'resolve_after_passes' => (int) env('CHECKS_TEMPERATURE_JUMP_RESOLVE_AFTER_PASSES', 5),
     ],
 ];
