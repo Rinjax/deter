@@ -2,6 +2,7 @@
 
 use App\Enums\DeviceStatusEnum;
 use App\Models\Device;
+use Illuminate\Support\Facades\Redis;
 use Livewire\Livewire;
 
 test('counts online and offline devices', function () {
@@ -21,6 +22,9 @@ test('shows zero when there are no devices', function () {
 });
 
 test('the dashboard shows the status cards', function () {
+    // CI has no Redis; the stale-devices card on the same page reads it.
+    Redis::shouldReceive('zrangebyscore')->andReturn([]);
+
     $this->get(route('dashboard'))->assertOk()->assertSeeLivewire('device-status-stats');
 });
 

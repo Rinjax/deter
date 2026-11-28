@@ -3,5 +3,6 @@
         <flux:heading size="xl" level="1">{{ __('Dashboard') }}</flux:heading>
 
         <livewire:device-status-stats />
+        <livewire:fleet-health-stats />
     </div>
 </x-layouts::app>
