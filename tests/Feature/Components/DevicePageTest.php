@@ -2,6 +2,7 @@
 
 use App\Enums\WeatherConditionEnum;
 use App\Models\Device;
+use App\Models\DeviceHealthReport;
 use App\Models\HourlyReading;
 use App\Models\Reading;
 use App\Support\Compass;
@@ -138,4 +139,54 @@ test('the hourly seeder rolls raw readings up by hour', function () {
         ])
         ->and($hours[1]->reading_count)->toBe(1)
         ->and($hours[1]->hour->equalTo($hour->copy()->addHour()))->toBeTrue();
+});
+
+test('the device page shows the health charts', function () {
+    $device = Device::factory()->create(['device_id' => 'ws-00042']);
+
+    $this->get(route('devices.show', 'ws-00042'))->assertSeeLivewire('device-health-charts');
+});
+
+test('the health charts cover the 48 hours up to the latest report, oldest first', function () {
+    $device = Device::factory()->create();
+    $latest = now()->subDays(3)->startOfHour();
+
+    // Every 15 minutes for 50 hours back from the latest report.
+    foreach (range(0, 200) as $step) {
+        DeviceHealthReport::factory()->for($device)->create([
+            'reported_at' => $latest->copy()->subMinutes($step * 15),
+            'battery_percent' => 80,
+            'rssi_dbm' => -70,
+        ]);
+    }
+
+    $series = Livewire::test('device-health-charts', ['device' => $device])->get('series');
+
+    expect($series['battery'])->toHaveCount(192)
+        ->and($series['battery'][0]['x'])->toBe($latest->copy()->subHours(48)->addMinutes(15)->getTimestampMs())
+        ->and(end($series['battery'])['x'])->toBe($latest->getTimestampMs())
+        ->and($series['signal'][0]['y'])->toBe(-70);
+});
+
+test('the health charts draw each check threshold', function () {
+    config(['checks.low_battery.threshold_percent' => 25, 'checks.weak_signal.threshold_dbm' => -95]);
+    $device = Device::factory()->create();
+    DeviceHealthReport::factory()->for($device)->create();
+
+    $charts = Livewire::test('device-health-charts', ['device' => $device])->get('charts');
+
+    expect($charts['battery']['options']['threshold'])->toBe(25)
+        ->and($charts['signal']['options']['threshold'])->toBe(-95);
+});
+
+test('the health charts explain when there is nothing to draw', function () {
+    $mainsPowered = Device::factory()->create();
+    DeviceHealthReport::factory()->for($mainsPowered)->create(['battery_percent' => null]);
+
+    Livewire::test('device-health-charts', ['device' => Device::factory()->create()])
+        ->assertSee('No health reports yet.');
+
+    Livewire::test('device-health-charts', ['device' => $mainsPowered])
+        ->assertSee('No battery level reported.')
+        ->assertDontSee('No signal strength reported.');
 });

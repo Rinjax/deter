@@ -19,6 +19,8 @@
             <livewire:device-details :device="$device" />
         </div>
 
+        <livewire:device-health-charts :device="$device" />
+
         <livewire:device-hourly-readings :device="$device" />
     </div>
 </x-layouts::app>
