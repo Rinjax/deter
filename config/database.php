@@ -48,6 +48,27 @@ return [
             'driver' => 'mysql',
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
+            /*
+             * Reads and writes go to separate hosts, so dashboard queries run on a pool of
+             * read replicas and leave the primary free for ingest writes. Laravel picks a
+             * random read host per connection, and sends a query to the primary when it
+             * writes, runs in a transaction, or locks rows.
+             *
+             * Both default to DB_HOST, so locally they're the same MySQL instance: the split
+             * is there to show where replicas would plug in, without running any.
+             * DB_READ_HOSTS takes a comma-separated list.
+             */
+            'read' => [
+                'host' => explode(',', env('DB_READ_HOSTS', env('DB_HOST', '127.0.0.1'))),
+            ],
+            'write' => [
+                'host' => [env('DB_WRITE_HOST', env('DB_HOST', '127.0.0.1'))],
+            ],
+            /*
+             * After a write, later reads on the same connection go to the primary too, so a
+             * request sees what it just wrote even if the replicas haven't caught up.
+             */
+            'sticky' => true,
             'port' => env('DB_PORT', '3306'),
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
