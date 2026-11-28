@@ -42,6 +42,26 @@ new class extends Component {
     }
 
     /**
+     * Devices on firmware older than the old-firmware check's minimum, so this matches what
+     * opens that alert. Counted per version and compared here, because SQL would compare the
+     * versions as text (1.10.0 before 1.4.0). There are only ever a few versions.
+     */
+    #[Computed]
+    public function oldFirmware(): int
+    {
+        $minimum = config('checks.old_firmware.minimum_version');
+
+        return Device::query()
+            ->toBase()
+            ->whereNotNull('firmware')
+            ->selectRaw('firmware, count(*) as total')
+            ->groupBy('firmware')
+            ->pluck('total', 'firmware')
+            ->filter(fn ($total, $firmware) => version_compare((string) $firmware, $minimum, '<'))
+            ->sum(fn ($total) => (int) $total);
+    }
+
+    /**
      * Online devices whose last message is older than STALE_AFTER_MINUTES: probably gone
      * quiet without sending an offline status.
      *
@@ -68,13 +88,14 @@ new class extends Component {
     }
 }; ?>
 
-{{-- Two by two beside the status pie, the rows sharing its height. Not links: there is no page to filter yet. --}}
-<div class="grid grid-cols-2 grid-rows-2 gap-4">
+{{-- Two rows beside the status pie, sharing its height: two across on phones, three from lg up. Not links: there is no page to filter yet. --}}
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-3 lg:grid-rows-2">
     @foreach ([
         ['key' => 'open-alerts', 'label' => __('Open alerts'), 'dot' => 'bg-amber-400', 'count' => $this->openAlerts],
         ['key' => 'errors-today', 'label' => __('Errors (24h)'), 'dot' => 'bg-orange-500', 'count' => $this->errorsToday],
         ['key' => 'low-battery', 'label' => __('Low battery'), 'dot' => 'bg-yellow-300', 'count' => $this->lowBattery],
         ['key' => 'stale', 'label' => __('Stale devices'), 'dot' => 'bg-zinc-400', 'count' => $this->stale],
+        ['key' => 'old-firmware', 'label' => __('Old firmware'), 'dot' => 'bg-violet-400', 'count' => $this->oldFirmware],
     ] as $card)
         <flux:card class="flex min-h-32 flex-col sm:w-56" data-test="{{ $card['key'] }}-card">
             <div class="flex items-center justify-center gap-2">

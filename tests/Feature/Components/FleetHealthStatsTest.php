@@ -36,6 +36,17 @@ test('counts devices below the low battery threshold', function () {
     expect(Livewire::test('fleet-health-stats')->instance()->lowBattery)->toBe(2);
 });
 
+test('counts devices below the minimum firmware version', function () {
+    config(['checks.old_firmware.minimum_version' => '1.4.0']);
+    Device::factory()->count(2)->create(['firmware' => '1.3.0']);
+    Device::factory()->create(['firmware' => '1.4.0']);
+    // Newer, though a text comparison would call it older.
+    Device::factory()->create(['firmware' => '1.10.0']);
+    Device::factory()->create(['firmware' => null]);
+
+    expect(Livewire::test('fleet-health-stats')->instance()->oldFirmware)->toBe(2);
+});
+
 test('counts online devices that Redis has not heard from recently', function () {
     $this->freezeTime();
     $quiet = Device::factory()->online()->create();
@@ -52,7 +63,7 @@ test('counts online devices that Redis has not heard from recently', function ()
 
 test('shows every card at zero when there is nothing to count', function () {
     Livewire::test('fleet-health-stats')
-        ->assertSeeInOrder(['Open alerts', '0', 'Errors (24h)', '0', 'Low battery', '0', 'Stale devices', '0']);
+        ->assertSeeInOrder(['Open alerts', '0', 'Errors (24h)', '0', 'Low battery', '0', 'Stale devices', '0', 'Old firmware', '0']);
 });
 
 test('the dashboard shows the fleet health cards', function () {
