@@ -5,6 +5,7 @@ use App\Models\Device;
 use App\Models\Reading;
 use App\Support\Compass;
 use App\Support\TemperatureColour;
+use App\Support\WindColour;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
@@ -62,7 +63,7 @@ new class extends Component {
 
             <div class="flex flex-col gap-1">
                 <flux:text class="flex items-center gap-1.5"><flux:icon.wind variant="mini" /> {{ __('Wind') }}</flux:text>
-                <span class="text-xl font-medium tabular-nums text-zinc-800 dark:text-white">
+                <span class="text-xl font-medium tabular-nums {{ WindColour::classes($this->reading->wind_speed_ms) }}" data-test="current-wind">
                     {{ $this->measurement($this->reading->wind_speed_ms, ' m/s') }}
                 </span>
                 @if ($this->reading->wind_direction_deg !== null)
@@ -76,7 +77,7 @@ new class extends Component {
 
             <div class="flex flex-col gap-1">
                 <flux:text class="flex items-center gap-1.5"><flux:icon.wind variant="mini" /> {{ __('Gusts') }}</flux:text>
-                <span class="text-xl font-medium tabular-nums text-zinc-800 dark:text-white">
+                <span class="text-xl font-medium tabular-nums {{ WindColour::classes($this->reading->wind_gust_ms) }}" data-test="current-gusts">
                     {{ $this->measurement($this->reading->wind_gust_ms, ' m/s') }}
                 </span>
             </div>

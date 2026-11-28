@@ -58,6 +58,15 @@ test('current weather colours the temperature by how hot or cold it is', functio
         ->assertSeeHtml('text-blue-600 dark:text-blue-400" data-test="current-temperature"');
 });
 
+test('current weather colours the wind and gusts by how strong they are', function () {
+    $device = Device::factory()->create();
+    Reading::factory()->for($device)->create(['recorded_at' => now(), 'wind_speed_ms' => 3.0, 'wind_gust_ms' => 20.0]);
+
+    Livewire::test('current-weather', ['device' => $device])
+        ->assertSeeHtml('text-green-600 dark:text-green-400" data-test="current-wind"')
+        ->assertSeeHtml('text-red-600 dark:text-red-500" data-test="current-gusts"');
+});
+
 test('current weather says when there are no readings', function () {
     Livewire::test('current-weather', ['device' => Device::factory()->create()])->assertSee('No readings yet.');
 });

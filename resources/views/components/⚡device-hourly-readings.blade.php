@@ -4,6 +4,7 @@ use App\Models\Device;
 use App\Models\HourlyReading;
 use App\Support\Compass;
 use App\Support\TemperatureColour;
+use App\Support\WindColour;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -77,8 +78,12 @@ new class extends Component {
                             <flux:table.cell align="end" class="tabular-nums">
                                 {{ $hour->humidity_percent_avg === null ? '—' : number_format($hour->humidity_percent_avg).'%' }}
                             </flux:table.cell>
-                            <flux:table.cell align="end" class="tabular-nums">{{ $this->measurement($hour->wind_speed_ms_avg, ' m/s') }}</flux:table.cell>
-                            <flux:table.cell align="end" class="tabular-nums">{{ $this->measurement($hour->wind_gust_ms_max, ' m/s') }}</flux:table.cell>
+                            <flux:table.cell align="end" class="tabular-nums">
+                                <span class="{{ WindColour::classes($hour->wind_speed_ms_avg) }}">{{ $this->measurement($hour->wind_speed_ms_avg, ' m/s') }}</span>
+                            </flux:table.cell>
+                            <flux:table.cell align="end" class="tabular-nums">
+                                <span class="{{ WindColour::classes($hour->wind_gust_ms_max) }}">{{ $this->measurement($hour->wind_gust_ms_max, ' m/s') }}</span>
+                            </flux:table.cell>
                             <flux:table.cell align="end">
                                 {{ $hour->wind_direction_deg_avg === null ? '—' : Compass::point($hour->wind_direction_deg_avg).' ('.$hour->wind_direction_deg_avg.'°)' }}
                             </flux:table.cell>
