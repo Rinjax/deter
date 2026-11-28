@@ -3,6 +3,7 @@
 use App\Checks\CheckOutcome;
 use App\Checks\DeliveryLatencyCheck;
 use App\Checks\LowBatteryCheck;
+use App\Checks\OldFirmwareCheck;
 use App\Checks\RunMessageChecks;
 use App\Checks\WeakSignalCheck;
 use App\Enums\MessageTypeEnum;
@@ -101,14 +102,38 @@ test('battery and signal checks skip a report without those values', function ()
         ->and((new WeakSignalCheck)->evaluate($message))->toBeNull();
 });
 
+test('old firmware fails only below the minimum version', function (string $firmware, bool $passes) {
+    config(['checks.old_firmware.minimum_version' => '1.4.0']);
+
+    expect((new OldFirmwareCheck)->evaluate(healthMessage(['firmware' => $firmware]))->passed)->toBe($passes);
+})->with([
+    'newer' => ['1.4.2', true],
+    'exactly the minimum' => ['1.4.0', true],
+    'older' => ['1.3.9', false],
+    // A text comparison would call this older than 1.4.0.
+    'two-digit minor version' => ['1.10.0', true],
+]);
+
+test('an old firmware failure records no value or threshold', function () {
+    config(['checks.old_firmware.minimum_version' => '1.4.0']);
+
+    expect((new OldFirmwareCheck)->evaluate(healthMessage(['firmware' => '1.3.0'])))
+        ->measuredValue->toBeNull()
+        ->threshold->toBeNull();
+});
+
+test('the firmware check skips a report without firmware', function () {
+    expect((new OldFirmwareCheck)->evaluate(healthMessage([])))->toBeNull();
+});
+
 test('each message type runs its own list of checks', function () {
     $reading = messageSentSecondsAgo(1);
-    $health = healthMessage(['battery_percent' => 50, 'rssi_dbm' => -70]);
+    $health = healthMessage(['battery_percent' => 50, 'rssi_dbm' => -70, 'firmware' => '1.4.2']);
 
     $checkNames = fn (array $outcomes) => array_map(fn (CheckOutcome $outcome) => $outcome->checkName, $outcomes);
 
     expect($checkNames((new RunMessageChecks)->handle([$reading])))->toBe(['delivery_latency'])
-        ->and($checkNames((new RunMessageChecks)->handle([$health])))->toBe(['delivery_latency', 'low_battery', 'weak_signal']);
+        ->and($checkNames((new RunMessageChecks)->handle([$health])))->toBe(['delivery_latency', 'low_battery', 'weak_signal', 'old_firmware']);
 });
 
 test('a skipped check gives no outcome', function () {

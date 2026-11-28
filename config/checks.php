@@ -36,4 +36,11 @@ return [
         'resolve_after_passes' => (int) env('CHECKS_WEAK_SIGNAL_RESOLVE_AFTER_PASSES', 2),
     ],
 
+    // Health reports only. Firmware older than this version, compared as version numbers.
+    'old_firmware' => [
+        'minimum_version' => env('CHECKS_OLD_FIRMWARE_MINIMUM_VERSION', '1.4.0'),
+        'severity' => env('CHECKS_OLD_FIRMWARE_SEVERITY', 'warning'),
+        // The next health report after an update shows the new version, so 1 pass is enough.
+        'resolve_after_passes' => (int) env('CHECKS_OLD_FIRMWARE_RESOLVE_AFTER_PASSES', 1),
+    ],
 ];

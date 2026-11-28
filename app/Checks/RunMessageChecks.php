@@ -28,6 +28,7 @@ class RunMessageChecks
             DeliveryLatencyCheck::class,
             LowBatteryCheck::class,
             WeakSignalCheck::class,
+            OldFirmwareCheck::class,
         ],
         MessageTypeEnum::Errors->value => [
             DeliveryLatencyCheck::class,

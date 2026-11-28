@@ -87,6 +87,16 @@ test('a low battery and a weak signal each open an alert and broadcast it', func
     Event::assertDispatchedTimes(AlertOpened::class, 2);
 });
 
+test('old firmware opens an alert without a value', function () {
+    config(['checks.old_firmware.minimum_version' => '1.4.0']);
+
+    ingestHealth([healthReportMessage($this->device->id, CarbonImmutable::now(), ['firmware' => '1.3.0'])]);
+
+    expect(Alert::query()->get(['check_name', 'measured_value', 'threshold'])->toArray())->toBe([
+        ['check_name' => 'old_firmware', 'measured_value' => null, 'threshold' => null],
+    ]);
+});
+
 test('a healthy report opens no alerts', function () {
     ingestHealth([healthReportMessage($this->device->id, CarbonImmutable::now())]);
 

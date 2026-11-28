@@ -4,7 +4,7 @@ namespace App\Checks;
 
 /**
  * Whether one message passed one check. A failure carries the measured value and the
- * threshold it broke, which the alert keeps.
+ * threshold it broke, which the alert keeps, when the check measures a number.
  */
 final readonly class CheckResult
 {
@@ -19,7 +19,7 @@ final readonly class CheckResult
         return new self(true);
     }
 
-    public static function fail(float $measuredValue, float $threshold): self
+    public static function fail(?float $measuredValue = null, ?float $threshold = null): self
     {
         return new self(false, $measuredValue, $threshold);
     }
