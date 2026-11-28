@@ -18,7 +18,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class AlertResolved implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
-    use AlertBroadcast, Dispatchable, SerializesModels;
+    use AlertBroadcastTrait, Dispatchable, SerializesModels;
 
     public function __construct(public Alert $alert) {}
 

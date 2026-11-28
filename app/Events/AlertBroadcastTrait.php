@@ -10,7 +10,7 @@ use App\Models\Alert;
  *
  * @property Alert $alert
  */
-trait AlertBroadcast
+trait AlertBroadcastTrait
 {
     /**
      * @return array<string, mixed>
