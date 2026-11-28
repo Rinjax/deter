@@ -29,24 +29,28 @@ new class extends Component {
     }
 }; ?>
 
-<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    <a href="{{ route('map', ['status' => DeviceStatusEnum::Online->value]) }}" wire:navigate data-test="online-card" class="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        <flux:card class="h-full transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-700">
-            <div class="flex items-center gap-2">
-                <span class="size-2.5 rounded-full bg-green-400"></span>
-                <flux:text>{{ __('Online devices') }}</flux:text>
-            </div>
-            <flux:heading size="xl" class="mt-2" data-test="online-count">{{ number_format($this->count(DeviceStatusEnum::Online)) }}</flux:heading>
-        </flux:card>
-    </a>
+{{-- Square cards: two across on phones, a fixed 14rem from sm up so they stay square on wide screens. --}}
+<div class="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap">
+    @foreach ([
+        ['status' => DeviceStatusEnum::Online, 'label' => __('Online devices'), 'dot' => 'bg-green-400'],
+        ['status' => DeviceStatusEnum::Offline, 'label' => __('Offline devices'), 'dot' => 'bg-red-500'],
+    ] as $card)
+        <a
+            href="{{ route('map', ['status' => $card['status']->value]) }}"
+            wire:navigate
+            data-test="{{ $card['status']->value }}-card"
+            class="aspect-square rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-56"
+        >
+            <flux:card class="flex h-full flex-col transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-700">
+                <div class="flex items-center justify-center gap-2">
+                    <span class="size-3 rounded-full {{ $card['dot'] }}"></span>
+                    <flux:text class="text-lg">{{ $card['label'] }}</flux:text>
+                </div>
 
-    <a href="{{ route('map', ['status' => DeviceStatusEnum::Offline->value]) }}" wire:navigate data-test="offline-card" class="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        <flux:card class="h-full transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-700">
-            <div class="flex items-center gap-2">
-                <span class="size-2.5 rounded-full bg-red-500"></span>
-                <flux:text>{{ __('Offline devices') }}</flux:text>
-            </div>
-            <flux:heading size="xl" class="mt-2" data-test="offline-count">{{ number_format($this->count(DeviceStatusEnum::Offline)) }}</flux:heading>
-        </flux:card>
-    </a>
+                <div class="flex flex-1 items-center justify-center text-6xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="{{ $card['status']->value }}-count">
+                    {{ number_format($this->count($card['status'])) }}
+                </div>
+            </flux:card>
+        </a>
+    @endforeach
 </div>

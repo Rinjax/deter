@@ -16,7 +16,7 @@
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
 
-                    <flux:sidebar.item icon="map" :href="route('map')" :current="request()->routeIs('map')" wire:navigate>
+                    <flux:sidebar.item icon="map" :href="route('map')" :current="request()->routeIs('map', 'devices.show')" wire:navigate>
                         {{ __('Map') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>

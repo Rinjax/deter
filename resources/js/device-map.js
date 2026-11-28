@@ -24,15 +24,28 @@ function clusterIcon(cluster) {
 
 /**
  * Popup body, built with textContent so device names are never parsed as HTML.
+ * The link uses Livewire's SPA navigation, like wire:navigate links elsewhere.
  */
-function popupFor(device) {
+function popupFor(device, url) {
     const body = document.createElement('div');
     const name = document.createElement('strong');
     const details = document.createElement('div');
+    const link = document.createElement('a');
 
     name.textContent = device.name;
     details.textContent = `${device.identifier} · ${device.status}`;
-    body.append(name, details);
+    link.href = url;
+    link.textContent = 'View device';
+    link.addEventListener('click', (event) => {
+        // Let ctrl/cmd/shift-click open a new tab or window as normal.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
+            return;
+        }
+
+        event.preventDefault();
+        window.Livewire.navigate(link.href);
+    });
+    body.append(name, details, link);
 
     return body;
 }
@@ -43,8 +56,10 @@ function popupFor(device) {
  * The map lives in a closure, not on the Alpine object, so Alpine never wraps
  * Leaflet's objects in reactive proxies.
  */
-export default (devices) => {
+export default (devices, deviceUrlTemplate) => {
     let map = null;
+
+    const urlFor = (device) => deviceUrlTemplate.replace('__device__', encodeURIComponent(device.identifier));
 
     return {
         init() {
@@ -72,7 +87,7 @@ export default (devices) => {
                 fillColor: device.status === 'online' ? ONLINE_COLOUR : OFFLINE_COLOUR,
                 fillOpacity: 1,
                 status: device.status,
-            }).bindPopup(() => popupFor(device))));
+            }).bindPopup(() => popupFor(device, urlFor(device)))));
 
             map.addLayer(clusters);
         },

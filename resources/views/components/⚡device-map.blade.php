@@ -68,7 +68,7 @@ new class extends Component {
 
     <div
         wire:ignore
-        x-data="deviceMap(@js($this->devices))"
+        x-data="deviceMap(@js($this->devices), @js(route('devices.show', '__device__')))"
         class="device-map z-0 min-h-96 w-full flex-1 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700"
     ></div>
 </div>

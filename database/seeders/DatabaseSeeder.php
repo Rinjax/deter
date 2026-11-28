@@ -25,6 +25,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             DeviceSeeder::class,
             ReadingSeeder::class,
+            HourlyReadingSeeder::class,
             DeviceHealthReportSeeder::class,
         ]);
     }
