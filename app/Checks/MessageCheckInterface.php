@@ -3,7 +3,6 @@
 namespace App\Checks;
 
 use App\Enums\MessageTypeEnum;
-use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
  * A check run on each incoming message, inside the ingest jobs. To add one, write a
@@ -26,8 +25,9 @@ interface MessageCheckInterface
     public function messageTypes(): array;
 
     /**
-     * Null when the message has nothing to check, e.g. no battery_percent from a mains-powered
-     * station. A skip neither opens nor resolves an alert.
+     * The context holds the message, plus its device and history for checks that compare
+     * with the past. Null when the message has nothing to check, e.g. no battery_percent
+     * from a mains-powered station. A skip neither opens nor resolves an alert.
      */
-    public function evaluate(IncomingMessage $message): ?CheckResult;
+    public function evaluate(CheckContext $context): ?CheckResult;
 }

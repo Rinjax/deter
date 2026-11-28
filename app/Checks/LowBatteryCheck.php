@@ -3,7 +3,6 @@
 namespace App\Checks;
 
 use App\Enums\MessageTypeEnum;
-use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
  * Fails when a health report's battery is below the threshold. Skipped when the report
@@ -21,9 +20,9 @@ class LowBatteryCheck implements MessageCheckInterface
         return [MessageTypeEnum::Health];
     }
 
-    public function evaluate(IncomingMessage $message): ?CheckResult
+    public function evaluate(CheckContext $context): ?CheckResult
     {
-        $battery = $message->values['battery_percent'] ?? null;
+        $battery = $context->message->values['battery_percent'] ?? null;
 
         if ($battery === null) {
             return null;

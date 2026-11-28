@@ -1,5 +1,6 @@
 <?php
 
+use App\Checks\CheckContext;
 use App\Checks\CheckOutcome;
 use App\Checks\DeliveryLatencyCheck;
 use App\Checks\LowBatteryCheck;
@@ -31,7 +32,7 @@ function messageSentSecondsAgo(float $secondsAgo): IncomingMessage
 test('delivery latency fails only above its threshold', function (float $secondsAgo, bool $passes) {
     config(['checks.delivery_latency.threshold_seconds' => 120]);
 
-    expect((new DeliveryLatencyCheck)->evaluate(messageSentSecondsAgo($secondsAgo))->passed)->toBe($passes);
+    expect((new DeliveryLatencyCheck)->evaluate(CheckContext::for(messageSentSecondsAgo($secondsAgo)))->passed)->toBe($passes);
 })->with([
     'on time' => [1.5, true],
     'exactly at the threshold' => [120, true],
@@ -42,7 +43,7 @@ test('delivery latency fails only above its threshold', function (float $seconds
 test('a failure records the measured value and the threshold', function () {
     config(['checks.delivery_latency.threshold_seconds' => 120]);
 
-    $result = (new DeliveryLatencyCheck)->evaluate(messageSentSecondsAgo(184.25));
+    $result = (new DeliveryLatencyCheck)->evaluate(CheckContext::for(messageSentSecondsAgo(184.25)));
 
     expect($result->measuredValue)->toBe(184.25)
         ->and($result->threshold)->toBe(120.0);
@@ -65,7 +66,7 @@ function healthMessage(array $values): IncomingMessage
 test('low battery fails only below its threshold', function (int $battery, bool $passes) {
     config(['checks.low_battery.threshold_percent' => 20]);
 
-    expect((new LowBatteryCheck)->evaluate(healthMessage(['battery_percent' => $battery]))->passed)->toBe($passes);
+    expect((new LowBatteryCheck)->evaluate(CheckContext::for(healthMessage(['battery_percent' => $battery])))->passed)->toBe($passes);
 })->with([
     'full' => [100, true],
     'exactly at the threshold' => [20, true],
@@ -76,7 +77,7 @@ test('low battery fails only below its threshold', function (int $battery, bool 
 test('weak signal fails only below its threshold', function (int $rssi, bool $passes) {
     config(['checks.weak_signal.threshold_dbm' => -100]);
 
-    expect((new WeakSignalCheck)->evaluate(healthMessage(['rssi_dbm' => $rssi]))->passed)->toBe($passes);
+    expect((new WeakSignalCheck)->evaluate(CheckContext::for(healthMessage(['rssi_dbm' => $rssi])))->passed)->toBe($passes);
 })->with([
     'strong' => [-55, true],
     'exactly at the threshold' => [-100, true],
@@ -88,10 +89,10 @@ test('battery and signal failures record the value and threshold', function () {
     config(['checks.low_battery.threshold_percent' => 20, 'checks.weak_signal.threshold_dbm' => -100]);
     $message = healthMessage(['battery_percent' => 7, 'rssi_dbm' => -112]);
 
-    expect((new LowBatteryCheck)->evaluate($message))
+    expect((new LowBatteryCheck)->evaluate(CheckContext::for($message)))
         ->measuredValue->toBe(7.0)
         ->threshold->toBe(20.0)
-        ->and((new WeakSignalCheck)->evaluate($message))
+        ->and((new WeakSignalCheck)->evaluate(CheckContext::for($message)))
         ->measuredValue->toBe(-112.0)
         ->threshold->toBe(-100.0);
 });
@@ -99,14 +100,14 @@ test('battery and signal failures record the value and threshold', function () {
 test('battery and signal checks skip a report without those values', function () {
     $message = healthMessage([]);
 
-    expect((new LowBatteryCheck)->evaluate($message))->toBeNull()
-        ->and((new WeakSignalCheck)->evaluate($message))->toBeNull();
+    expect((new LowBatteryCheck)->evaluate(CheckContext::for($message)))->toBeNull()
+        ->and((new WeakSignalCheck)->evaluate(CheckContext::for($message)))->toBeNull();
 });
 
 test('old firmware fails only below the minimum version', function (string $firmware, bool $passes) {
     config(['checks.old_firmware.minimum_version' => '1.4.0']);
 
-    expect((new OldFirmwareCheck)->evaluate(healthMessage(['firmware' => $firmware]))->passed)->toBe($passes);
+    expect((new OldFirmwareCheck)->evaluate(CheckContext::for(healthMessage(['firmware' => $firmware])))->passed)->toBe($passes);
 })->with([
     'newer' => ['1.4.2', true],
     'exactly the minimum' => ['1.4.0', true],
@@ -118,13 +119,13 @@ test('old firmware fails only below the minimum version', function (string $firm
 test('an old firmware failure records no value or threshold', function () {
     config(['checks.old_firmware.minimum_version' => '1.4.0']);
 
-    expect((new OldFirmwareCheck)->evaluate(healthMessage(['firmware' => '1.3.0'])))
+    expect((new OldFirmwareCheck)->evaluate(CheckContext::for(healthMessage(['firmware' => '1.3.0']))))
         ->measuredValue->toBeNull()
         ->threshold->toBeNull();
 });
 
 test('the firmware check skips a report without firmware', function () {
-    expect((new OldFirmwareCheck)->evaluate(healthMessage([])))->toBeNull();
+    expect((new OldFirmwareCheck)->evaluate(CheckContext::for(healthMessage([]))))->toBeNull();
 });
 
 test('each message type runs its own list of checks', function () {

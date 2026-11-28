@@ -3,7 +3,6 @@
 namespace App\Checks;
 
 use App\Enums\MessageTypeEnum;
-use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
  * Fails when a health report's firmware is older than the minimum version, compared as
@@ -24,9 +23,9 @@ class OldFirmwareCheck implements MessageCheckInterface
         return [MessageTypeEnum::Health];
     }
 
-    public function evaluate(IncomingMessage $message): ?CheckResult
+    public function evaluate(CheckContext $context): ?CheckResult
     {
-        $firmware = $message->values['firmware'] ?? null;
+        $firmware = $context->message->values['firmware'] ?? null;
 
         if ($firmware === null) {
             return null;

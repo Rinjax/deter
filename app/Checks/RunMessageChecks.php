@@ -8,6 +8,9 @@ use App\Mqtt\MessageParser\IncomingMessage;
 /**
  * Runs the checks enabled in config/checks.php on every message in a batch. Each check
  * only runs on the message types it lists; its severity comes from its config block.
+ *
+ * All the checks in a batch share one BatchHistory, so a history lookup costs one query
+ * per batch, not one per message.
  */
 class RunMessageChecks
 {
@@ -23,6 +26,7 @@ class RunMessageChecks
         /** @var array<string, list<MessageCheckInterface>> $checksByType */
         $checksByType = [];
         $outcomes = [];
+        $history = new BatchHistory($messages);
 
         foreach ($messages as $message) {
             $checksForType = $checksByType[$message->type->value] ??= array_values(array_filter(
@@ -30,8 +34,10 @@ class RunMessageChecks
                 fn (MessageCheckInterface $check) => in_array($message->type, $check->messageTypes(), true),
             ));
 
+            $context = new CheckContext($message, $history);
+
             foreach ($checksForType as $check) {
-                $result = $check->evaluate($message);
+                $result = $check->evaluate($context);
 
                 if ($result === null) {
                     continue;

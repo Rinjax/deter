@@ -3,7 +3,6 @@
 namespace App\Checks;
 
 use App\Enums\MessageTypeEnum;
-use App\Mqtt\MessageParser\IncomingMessage;
 
 /**
  * Fails when a health report's signal strength (RSSI) is below the threshold. dBm is
@@ -22,9 +21,9 @@ class WeakSignalCheck implements MessageCheckInterface
         return [MessageTypeEnum::Health];
     }
 
-    public function evaluate(IncomingMessage $message): ?CheckResult
+    public function evaluate(CheckContext $context): ?CheckResult
     {
-        $rssi = $message->values['rssi_dbm'] ?? null;
+        $rssi = $context->message->values['rssi_dbm'] ?? null;
 
         if ($rssi === null) {
             return null;
