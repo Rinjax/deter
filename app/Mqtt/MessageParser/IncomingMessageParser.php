@@ -20,8 +20,8 @@ use Illuminate\Validation\Rule;
  * - the device ID comes from the topic only, never the payload;
  * - the device must be provisioned (KnownDevices);
  * - payload keys are abbreviated (temp_c) and are translated to column names (temperature_celsius);
- * - `ts` is Unix seconds; too old for its retention window is rejected, more than
- *   5 minutes ahead is kept for the clock-skew check only.
+ * - `ts` is Unix seconds; too old for its retention window, or more than 5 minutes
+ *   ahead, is rejected.
  */
 class IncomingMessageParser implements IncomingMessageParserInterface
 {
@@ -31,7 +31,7 @@ class IncomingMessageParser implements IncomingMessageParserInterface
     public const MAX_PAYLOAD_BYTES = 1024;
 
     /**
-     * A device `ts` further ahead than this is not stored (but is still checked for clock skew).
+     * A device `ts` further ahead than this is rejected: storing it would put the reading in the wrong place.
      */
     public const MAX_FUTURE_SECONDS = 300;
 
@@ -139,6 +139,13 @@ class IncomingMessageParser implements IncomingMessageParserInterface
             );
         }
 
+        if ($occurredAt->getTimestamp() - $receivedAt->getTimestamp() > self::MAX_FUTURE_SECONDS) {
+            return new RejectedMessage(
+                RejectionReasonEnum::TooFarInFuture,
+                "ts is {$occurredAt->toIso8601ZuluString()}"
+            );
+        }
+
         return new IncomingMessage(
             type: $type,
             deviceId: $deviceId,
@@ -146,7 +153,6 @@ class IncomingMessageParser implements IncomingMessageParserInterface
             occurredAt: $occurredAt,
             receivedAt: $receivedAt,
             values: $this->mapToDatabaseColumns($type, $validated),
-            shouldStore: $occurredAt->getTimestamp() - $receivedAt->getTimestamp() <= self::MAX_FUTURE_SECONDS,
         );
     }
 

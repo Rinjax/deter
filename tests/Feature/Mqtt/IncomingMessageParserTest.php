@@ -35,7 +35,6 @@ test('accepts a reading and translates the payload keys to column names', functi
         ->and($result->deviceIdentifier)->toBe('ws-00042')
         ->and($result->occurredAt->getTimestamp())->toBe(PARSER_TEST_NOW - 2)
         ->and($result->receivedAt)->toBe($this->receivedAt)
-        ->and($result->shouldStore)->toBeTrue()
         ->and($result->values)->toBe([
             'temperature_celsius' => 21.4,
             'humidity_percent' => 58.5,
@@ -157,13 +156,13 @@ test('accepts a ts exactly at the retention limit', function () {
     expect($result)->toBeInstanceOf(IncomingMessage::class);
 });
 
-test('keeps a ts more than 5 minutes ahead for the clock-skew check, but not for storing', function () {
+test('rejects a ts more than 5 minutes ahead', function () {
     $justInside = ($this->parse)('weather/v1/devices/ws-00042/readings', ['ts' => PARSER_TEST_NOW + 300, 'temp_c' => 20]);
     $tooFar = ($this->parse)('weather/v1/devices/ws-00042/readings', ['ts' => PARSER_TEST_NOW + 301, 'temp_c' => 20]);
 
-    expect($justInside->shouldStore)->toBeTrue()
-        ->and($tooFar)->toBeInstanceOf(IncomingMessage::class)
-        ->and($tooFar->shouldStore)->toBeFalse();
+    expect($justInside)->toBeInstanceOf(IncomingMessage::class)
+        ->and($tooFar)->toBeInstanceOf(RejectedMessage::class)
+        ->and($tooFar->reason)->toBe(RejectionReasonEnum::TooFarInFuture);
 });
 
 test('treats an empty string as no value', function () {

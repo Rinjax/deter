@@ -10,7 +10,8 @@ use App\Mqtt\MessageParser\IncomingMessage;
  * Fails when a message arrived too long after the device's `ts`: a slow network.
  *
  * The listener stamps the received time before doing anything else, so this measures
- * the network, not our own processing (that's the queue-lag check).
+ * the network, not our own processing (that's the queue-lag check). A device clock that
+ * is wrong also shows up here, since it can't be told apart from a slow network.
  */
 class DeliveryLatencyCheck implements MessageCheck
 {

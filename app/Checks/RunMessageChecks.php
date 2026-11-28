@@ -16,7 +16,6 @@ class RunMessageChecks
      */
     private const array CHECKS = [
         DeliveryLatencyCheck::class,
-        ClockSkewCheck::class,
     ];
 
     /**

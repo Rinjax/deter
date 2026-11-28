@@ -16,10 +16,4 @@ return [
         'severity' => 'warning',
     ],
 
-    // The device's clock is ahead: its `ts` is later than when the listener received the message.
-    'clock_skew' => [
-        'tolerance_seconds' => (int) env('CHECKS_CLOCK_SKEW_SECONDS', 30),
-        'severity' => 'warning',
-    ],
-
 ];

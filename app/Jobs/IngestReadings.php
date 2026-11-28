@@ -35,27 +35,15 @@ class IngestReadings implements ShouldQueue
 
     public function handle(RecordLastSeen $recordLastSeen, RunMessageChecks $runMessageChecks, ApplyCheckOutcomes $applyCheckOutcomes): void
     {
-        // Messages with a `ts` too far in the future are only here for the clock-skew check, not to be stored.
-        $rows = [];
-
-        foreach ($this->messages as $message) {
-            if ($message->shouldStore) {
-                $rows[] = [
-                    'device_id' => $message->deviceId,
-                    'recorded_at' => $message->occurredAt,
-                    'received_at' => $message->receivedAt,
-                    ...$message->values,
-                ];
-            }
-        }
-
-        if ($rows !== []) {
-            Reading::query()->insertOrIgnore($rows);
-        }
+        Reading::query()->insertOrIgnore(array_map(fn (IncomingMessage $message) => [
+            'device_id' => $message->deviceId,
+            'recorded_at' => $message->occurredAt,
+            'received_at' => $message->receivedAt,
+            ...$message->values,
+        ], $this->messages));
 
         $recordLastSeen->handle($this->messages);
 
-        // Every message is checked, including ones not stored: that's how a far-ahead clock is caught.
         $applyCheckOutcomes->handle($runMessageChecks->handle($this->messages));
     }
 }

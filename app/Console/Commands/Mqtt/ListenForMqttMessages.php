@@ -13,6 +13,7 @@ use App\Mqtt\KnownDevices\KnownDevicesInterface;
 use App\Mqtt\MessageBuffer;
 use App\Mqtt\MessageParser\IncomingMessage;
 use App\Mqtt\MessageParser\IncomingMessageParserInterface;
+use App\Mqtt\MessageParser\RejectedMessage;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -226,15 +227,10 @@ class ListenForMqttMessages extends Command
 
         $result = $this->parser->parse($topic, $message, $receivedAt);
 
-        if ($result instanceof \App\Mqtt\MessageParser\RejectedMessage) {
+        if ($result instanceof RejectedMessage) {
             $this->logRejection($result->reason, $result->detail, $topic, $message);
 
             return;
-        }
-
-        if (! $result->shouldStore) {
-            // Not stored, but kept so the clock-skew check can still see it.
-            $this->logRejection(RejectionReasonEnum::TooFarInFuture, "ts is {$result->occurredAt->toIso8601ZuluString()}", $topic, $message);
         }
 
         $this->log()->debug('Message accepted.', [
@@ -268,7 +264,6 @@ class ListenForMqttMessages extends Command
                 Bus::dispatch($this->jobFor($messageType, $batch));
             } catch (Throwable $exception) {
                 $this->retryDispatchAt = CarbonImmutable::now()->addSeconds(self::DISPATCH_RETRY_SECONDS);
-
 
                 $this->log()->error('Could not dispatch a batch; keeping it buffered.', [
                     'type' => $messageType->value,

@@ -20,7 +20,7 @@ beforeEach(function () {
     Redis::shouldReceive('zadd')->byDefault();
 });
 
-function readingMessage(int $deviceId, CarbonImmutable $occurredAt, array $values = [], bool $shouldStore = true, ?CarbonImmutable $receivedAt = null): IncomingMessage
+function readingMessage(int $deviceId, CarbonImmutable $occurredAt, array $values = [], ?CarbonImmutable $receivedAt = null): IncomingMessage
 {
     return new IncomingMessage(
         type: MessageTypeEnum::Readings,
@@ -36,7 +36,6 @@ function readingMessage(int $deviceId, CarbonImmutable $occurredAt, array $value
             'wind_direction_deg' => null,
             ...$values,
         ],
-        shouldStore: $shouldStore,
     );
 }
 
@@ -76,22 +75,6 @@ test('keeps the first copy when a device sends two readings for the same time', 
     ]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
 
     expect(Reading::query()->sole()->temperature_celsius)->toBe(21.4);
-});
-
-test('does not store a reading kept only for the clock-skew check', function () {
-    (new IngestReadings([readingMessage($this->device->id, CarbonImmutable::now()->addHour(), shouldStore: false)]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
-
-    expect(Reading::query()->count())->toBe(0);
-});
-
-test('a reading from a device whose clock is far ahead is not stored but opens a clock-skew alert', function () {
-    (new IngestReadings([readingMessage($this->device->id, CarbonImmutable::now()->addHour(), shouldStore: false)]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
-
-    expect(Reading::query()->count())->toBe(0)
-        ->and(Alert::query()->sole())
-        ->check_name->toBe('clock_skew')
-        ->device_id->toBe($this->device->id)
-        ->measured_value->toBe(3600.0);
 });
 
 test('a reading that took too long to arrive opens a delivery-latency alert', function () {

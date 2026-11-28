@@ -26,6 +26,6 @@ enum RejectionReasonEnum: string
     /** The device timestamp is older than the retention window for its type. */
     case TooOld = 'too_old';
 
-    /** The device timestamp is more than 5 minutes ahead. Not stored, but still checked for clock skew. */
+    /** The device timestamp is more than 5 minutes ahead. */
     case TooFarInFuture = 'too_far_in_future';
 }

@@ -119,12 +119,12 @@ test('alerts are kept separate per device and per check', function () {
     (new ApplyCheckOutcomes)->handle([
         latencyOutcome($this->device->id, $this->start, 0, passed: false),
         latencyOutcome($other->id, $this->start, 0, passed: false),
-        new CheckOutcome('clock_skew', ErrorSeverityEnum::Warning, $this->device->id, CheckResult::fail(45, 30), $this->start),
+        new CheckOutcome('other_check', ErrorSeverityEnum::Warning, $this->device->id, CheckResult::fail(45, 30), $this->start),
     ]);
 
     expect(Alert::query()->pluck('open_key')->sort()->values()->all())->toBe(collect([
         "{$this->device->id}:delivery_latency",
         "{$other->id}:delivery_latency",
-        "{$this->device->id}:clock_skew",
+        "{$this->device->id}:other_check",
     ])->sort()->values()->all());
 });

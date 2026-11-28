@@ -1,16 +1,9 @@
 <?php
 
-use App\Models\User;
-
-test('guests are redirected to the login page', function () {
-    $response = $this->get(route('dashboard'));
-    $response->assertRedirect(route('login'));
+test('the root url redirects to the dashboard', function () {
+    $this->get('/')->assertRedirect(route('dashboard'));
 });
 
-test('authenticated users can visit the dashboard', function () {
-    $user = User::factory()->create();
-    $this->actingAs($user);
-
-    $response = $this->get(route('dashboard'));
-    $response->assertOk();
+test('the dashboard can be viewed without logging in', function () {
+    $this->get(route('dashboard'))->assertOk();
 });
