@@ -7,6 +7,9 @@
             <livewire:device-status-stats />
             <livewire:fleet-health-stats />
         </div>
-        <livewire:weather-warnings />
+        <div class="flex flex-col gap-6 lg:flex-row">
+            <livewire:weather-warnings />
+            <livewire:firmware-versions />
+        </div>
     </div>
 </x-layouts::app>
