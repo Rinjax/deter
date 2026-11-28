@@ -50,6 +50,14 @@ test('current weather shows the latest reading', function () {
         ->assertDontSee('3.0°C');
 });
 
+test('current weather colours the temperature by how hot or cold it is', function () {
+    $device = Device::factory()->create();
+    Reading::factory()->for($device)->create(['recorded_at' => now(), 'temperature_celsius' => -4.0]);
+
+    Livewire::test('current-weather', ['device' => $device])
+        ->assertSeeHtml('text-blue-600 dark:text-blue-400" data-test="current-temperature"');
+});
+
 test('current weather says when there are no readings', function () {
     Livewire::test('current-weather', ['device' => Device::factory()->create()])->assertSee('No readings yet.');
 });

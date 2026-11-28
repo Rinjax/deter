@@ -4,6 +4,7 @@ use App\Enums\WeatherConditionEnum;
 use App\Models\Device;
 use App\Models\Reading;
 use App\Support\Compass;
+use App\Support\TemperatureColour;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
@@ -44,7 +45,7 @@ new class extends Component {
             <flux:icon :name="$this->condition->icon()" class="size-16 text-zinc-700 dark:text-zinc-200" />
 
             <div>
-                <div class="text-5xl font-semibold tabular-nums text-zinc-800 dark:text-white">
+                <div class="text-5xl font-semibold tabular-nums {{ TemperatureColour::classes($this->reading->temperature_celsius) }}" data-test="current-temperature">
                     {{ $this->measurement($this->reading->temperature_celsius, '°C') }}
                 </div>
                 <flux:text class="text-lg">{{ $this->condition->label() }}</flux:text>

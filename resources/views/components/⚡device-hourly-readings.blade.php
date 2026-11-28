@@ -3,6 +3,7 @@
 use App\Models\Device;
 use App\Models\HourlyReading;
 use App\Support\Compass;
+use App\Support\TemperatureColour;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -66,9 +67,12 @@ new class extends Component {
                     @foreach ($this->hours as $hour)
                         <flux:table.row wire:key="{{ $hour->hour->timestamp }}">
                             <flux:table.cell variant="strong">{{ $hour->hour->format('j M H:i') }}</flux:table.cell>
-                            <flux:table.cell align="end" class="tabular-nums">{{ $this->measurement($hour->temperature_celsius_avg, '°C') }}</flux:table.cell>
                             <flux:table.cell align="end" class="tabular-nums">
-                                {{ $this->measurement($hour->temperature_celsius_min) }} / {{ $this->measurement($hour->temperature_celsius_max, '°C') }}
+                                <span class="{{ TemperatureColour::classes($hour->temperature_celsius_avg) }}">{{ $this->measurement($hour->temperature_celsius_avg, '°C') }}</span>
+                            </flux:table.cell>
+                            <flux:table.cell align="end" class="tabular-nums">
+                                <span class="{{ TemperatureColour::classes($hour->temperature_celsius_min) }}">{{ $this->measurement($hour->temperature_celsius_min) }}</span>
+                                / <span class="{{ TemperatureColour::classes($hour->temperature_celsius_max) }}">{{ $this->measurement($hour->temperature_celsius_max, '°C') }}</span>
                             </flux:table.cell>
                             <flux:table.cell align="end" class="tabular-nums">
                                 {{ $hour->humidity_percent_avg === null ? '—' : number_format($hour->humidity_percent_avg).'%' }}
