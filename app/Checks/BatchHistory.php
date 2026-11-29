@@ -16,8 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * The ingest jobs store a batch before checking it, so the batch's own rows are already
  * in the tables. "Earlier" therefore means before the message's own `ts`, which also
- * leaves out a newer message from the same batch. Times are compared to the second,
- * because that is what the tables store.
+ * leaves out a newer message from the same batch.
  */
 final class BatchHistory
 {
@@ -67,7 +66,11 @@ final class BatchHistory
      */
     private function load(string $relation, string $timeColumn, int $limit): Collection
     {
+        // find the batch's greatest ts, any records in the db after this cant be before (batch out of order)
         $newest = max(array_map(fn (IncomingMessage $message) => $message->occurredAt, $this->messages));
+
+        // check number of message for the same device. Limit will need to be adjusted to include the records created
+        // from this batch.
         $mostMessagesForOneDevice = max(array_count_values(
             array_map(fn (IncomingMessage $message) => $message->deviceId, $this->messages),
         ));

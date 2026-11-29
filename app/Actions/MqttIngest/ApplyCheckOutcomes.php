@@ -4,8 +4,8 @@ namespace App\Actions\MqttIngest;
 
 use App\Checks\CheckOutcome;
 use App\Enums\AlertStatusEnum;
-use App\Events\AlertOpened;
-use App\Events\AlertResolved;
+use App\Events\AlertOpenedEvent;
+use App\Events\AlertResolvedEvent;
 use App\Models\Alert;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +31,7 @@ use Illuminate\Support\Facades\DB;
  * checking delivery latency) waits for the first instead of overwriting its counts.
  * The locks are taken in id order, so two jobs can't each hold what the other needs.
  *
- * Opening and resolving dispatch AlertOpened / AlertResolved once the transaction
+ * Opening and resolving dispatch AlertOpenedEvent / AlertResolvedEvent once the transaction
  * commits, so a batch that fails and is retried announces nothing twice. This class
  * only keeps the alerts table right; what else happens (broadcasting to live front
  * ends, logging, any future notifications) belongs to those events and their listeners
@@ -185,7 +185,7 @@ class ApplyCheckOutcomes
             'threshold' => $outcome->result->threshold,
         ]);
 
-        AlertOpened::dispatch($alert);
+        AlertOpenedEvent::dispatch($alert);
 
         return $alert;
     }
@@ -197,6 +197,6 @@ class ApplyCheckOutcomes
         $alert->resolved_at = $outcome->evaluatedAt;
         $alert->save();
 
-        AlertResolved::dispatch($alert);
+        AlertResolvedEvent::dispatch($alert);
     }
 }

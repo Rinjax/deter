@@ -1,10 +1,8 @@
 <?php
 
-use App\Actions\MqttIngest\ApplyCheckOutcomes;
 use App\Actions\MqttIngest\RecordLastSeen;
-use App\Checks\RunMessageChecks;
 use App\Enums\MessageTypeEnum;
-use App\Jobs\IngestReadings;
+use App\Jobs\IngestMessages;
 use App\Models\Alert;
 use App\Models\Device;
 use App\Models\Reading;
@@ -42,7 +40,7 @@ function readingMessage(int $deviceId, CarbonImmutable $occurredAt, array $value
 test('stores each reading with its device, times and values', function () {
     $occurredAt = CarbonImmutable::now()->subSeconds(2);
 
-    (new IngestReadings([readingMessage($this->device->id, $occurredAt, ['wind_direction_deg' => 270])]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    (new IngestMessages(MessageTypeEnum::Readings, [readingMessage($this->device->id, $occurredAt, ['wind_direction_deg' => 270])]))->handle();
 
     $stored = Reading::query()->sole();
 
@@ -55,13 +53,13 @@ test('stores each reading with its device, times and values', function () {
 });
 
 test('running the same batch twice stores each reading once', function () {
-    $job = new IngestReadings([
+    $job = new IngestMessages(MessageTypeEnum::Readings, [
         readingMessage($this->device->id, CarbonImmutable::now()->subMinutes(2)),
         readingMessage($this->device->id, CarbonImmutable::now()->subMinute()),
     ]);
 
-    $job->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
-    $job->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    $job->handle();
+    $job->handle();
 
     expect(Reading::query()->count())->toBe(2);
 });
@@ -69,16 +67,16 @@ test('running the same batch twice stores each reading once', function () {
 test('keeps the first copy when a device sends two readings for the same time', function () {
     $occurredAt = CarbonImmutable::now()->subMinute();
 
-    (new IngestReadings([
+    (new IngestMessages(MessageTypeEnum::Readings, [
         readingMessage($this->device->id, $occurredAt, ['temperature_celsius' => 21.4]),
         readingMessage($this->device->id, $occurredAt, ['temperature_celsius' => 30.0]),
-    ]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    ]))->handle();
 
     expect(Reading::query()->sole()->temperature_celsius)->toBe(21.4);
 });
 
 test('a reading that took too long to arrive opens a delivery-latency alert', function () {
-    (new IngestReadings([readingMessage($this->device->id, CarbonImmutable::now()->subMinutes(5))]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    (new IngestMessages(MessageTypeEnum::Readings, [readingMessage($this->device->id, CarbonImmutable::now()->subMinutes(5))]))->handle();
 
     expect(Alert::query()->sole())
         ->check_name->toBe('delivery_latency')
@@ -89,13 +87,13 @@ test('a reading that took too long to arrive opens a delivery-latency alert', fu
 test('a sudden temperature jump from the previous reading opens an alert', function () {
     $now = CarbonImmutable::now();
 
-    (new IngestReadings([readingMessage($this->device->id, $now->subMinute(), ['temperature_celsius' => 18.0])]))
-        ->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    (new IngestMessages(MessageTypeEnum::Readings, [readingMessage($this->device->id, $now->subMinute(), ['temperature_celsius' => 18.0])]))
+        ->handle();
 
     expect(Alert::query()->count())->toBe(0);
 
-    (new IngestReadings([readingMessage($this->device->id, $now, ['temperature_celsius' => 29.0])]))
-        ->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    (new IngestMessages(MessageTypeEnum::Readings, [readingMessage($this->device->id, $now, ['temperature_celsius' => 29.0])]))
+        ->handle();
 
     expect(Alert::query()->sole())
         ->check_name->toBe('temperature_jump')
@@ -113,9 +111,9 @@ test('records each device as last seen at its latest received time, in one comma
         $other->id => $now->subSeconds(5)->getTimestamp(),
     ]);
 
-    (new IngestReadings([
+    (new IngestMessages(MessageTypeEnum::Readings, [
         readingMessage($this->device->id, $now->subMinutes(2), receivedAt: $now->subSeconds(10)),
         readingMessage($this->device->id, $now->subMinute(), receivedAt: $now),
         readingMessage($other->id, $now->subMinute(), receivedAt: $now->subSeconds(5)),
-    ]))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    ]))->handle();
 });

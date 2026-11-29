@@ -5,8 +5,8 @@ use App\Checks\CheckOutcome;
 use App\Checks\CheckResult;
 use App\Enums\AlertStatusEnum;
 use App\Enums\ErrorSeverityEnum;
-use App\Events\AlertOpened;
-use App\Events\AlertResolved;
+use App\Events\AlertOpenedEvent;
+use App\Events\AlertResolvedEvent;
 use App\Models\Alert;
 use App\Models\Device;
 use Carbon\CarbonImmutable;
@@ -141,7 +141,7 @@ test('two outcomes received in the same second both count', function () {
 
 test('alert events are dispatched only once the batch commits', function () {
     $dispatched = 0;
-    Event::listen(AlertOpened::class, function () use (&$dispatched) {
+    Event::listen(AlertOpenedEvent::class, function () use (&$dispatched) {
         $dispatched++;
     });
 
@@ -156,7 +156,7 @@ test('alert events are dispatched only once the batch commits', function () {
 
 test('a batch that fails part way rolls back and announces nothing', function () {
     $dispatched = 0;
-    Event::listen(AlertOpened::class, function () use (&$dispatched) {
+    Event::listen(AlertOpenedEvent::class, function () use (&$dispatched) {
         $dispatched++;
     });
 
@@ -187,7 +187,7 @@ test('alerts are kept separate per device and per check', function () {
 });
 
 test('opening and resolving an alert broadcast events, repeat failures do not', function () {
-    Event::fake([AlertOpened::class, AlertResolved::class]);
+    Event::fake([AlertOpenedEvent::class, AlertResolvedEvent::class]);
     config(['checks.delivery_latency.resolve_after_passes' => 1]);
 
     (new ApplyCheckOutcomes)->handle([
@@ -196,8 +196,8 @@ test('opening and resolving an alert broadcast events, repeat failures do not', 
         latencyOutcome($this->device->id, $this->start, 120, passed: true),
     ]);
 
-    Event::assertDispatchedTimes(AlertOpened::class, 1);
-    Event::assertDispatchedTimes(AlertResolved::class, 1);
+    Event::assertDispatchedTimes(AlertOpenedEvent::class, 1);
+    Event::assertDispatchedTimes(AlertResolvedEvent::class, 1);
 });
 
 test('alert events broadcast on the alerts channel with the alert and its device', function () {
@@ -208,12 +208,12 @@ test('alert events broadcast on the alerts channel with the alert and its device
         'threshold' => 20,
     ]);
 
-    $event = new AlertOpened($alert);
+    $event = new AlertOpenedEvent($alert);
 
     expect($event)->toBeInstanceOf(ShouldBroadcast::class)
         ->and($event->broadcastOn()->name)->toBe('alerts')
         ->and($event->broadcastAs())->toBe('alert.opened')
-        ->and((new AlertResolved($alert))->broadcastAs())->toBe('alert.resolved')
+        ->and((new AlertResolvedEvent($alert))->broadcastAs())->toBe('alert.resolved')
         ->and($event->broadcastWith())->toMatchArray([
             'id' => $alert->id,
             'check_name' => 'low_battery',

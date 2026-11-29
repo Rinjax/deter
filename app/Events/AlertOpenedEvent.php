@@ -10,13 +10,13 @@ use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * An alert was resolved. Broadcast on the public `alerts` channel as `alert.resolved`,
+ * An alert was opened. Broadcast on the public `alerts` channel as `alert.opened`,
  * for live front ends. The alerts table remains the record.
  *
  * Queued, so a slow broadcaster never holds up an ingest job. Dispatched only once the
  * alert change commits, so a batch that rolls back announces nothing.
  */
-class AlertResolved implements ShouldBroadcast, ShouldDispatchAfterCommit
+class AlertOpenedEvent implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
     use AlertBroadcastTrait, Dispatchable, SerializesModels;
 
@@ -29,6 +29,6 @@ class AlertResolved implements ShouldBroadcast, ShouldDispatchAfterCommit
 
     public function broadcastAs(): string
     {
-        return 'alert.resolved';
+        return 'alert.opened';
     }
 }

@@ -2,8 +2,8 @@
 
 namespace App\Listeners;
 
-use App\Events\AlertOpened;
-use App\Events\AlertResolved;
+use App\Events\AlertOpenedEvent;
+use App\Events\AlertResolvedEvent;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Log;
  */
 class LogAlertChanges
 {
-    public function handleOpened(AlertOpened $event): void
+    public function handleOpened(AlertOpenedEvent $event): void
     {
         Log::channel('alerts')->log($event->alert->severity->value, 'Alert opened.', [
             'alert_id' => $event->alert->id,
@@ -26,7 +26,7 @@ class LogAlertChanges
         ]);
     }
 
-    public function handleResolved(AlertResolved $event): void
+    public function handleResolved(AlertResolvedEvent $event): void
     {
         Log::channel('alerts')->info('Alert resolved.', [
             'alert_id' => $event->alert->id,

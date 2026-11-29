@@ -2,8 +2,7 @@
 
 use App\Console\Commands\Mqtt\ListenForMqttMessages;
 use App\Enums\MessageTypeEnum;
-use App\Jobs\IngestHealthReports;
-use App\Jobs\IngestReadings;
+use App\Jobs\IngestMessages;
 use App\Models\Device;
 use App\Mqtt\IngestClientFactory;
 use Illuminate\Support\Facades\Bus;
@@ -158,10 +157,11 @@ test('dispatches one job per type once the oldest message has waited a second', 
 
     $this->artisan('mqtt:listen')->assertSuccessful();
 
-    Bus::assertDispatchedTimes(IngestReadings::class, 1);
-    Bus::assertDispatched(IngestReadings::class, fn (IngestReadings $job) => count($job->messages) === 2
+    Bus::assertDispatchedTimes(IngestMessages::class, 2);
+    Bus::assertDispatched(IngestMessages::class, fn (IngestMessages $job) => $job->type === MessageTypeEnum::Readings
+        && count($job->messages) === 2
         && $job->messages[0]->values['temperature_celsius'] === 21.4);
-    Bus::assertDispatchedTimes(IngestHealthReports::class, 1);
+    Bus::assertDispatched(IngestMessages::class, fn (IngestMessages $job) => $job->type === MessageTypeEnum::Health);
 });
 
 test('sends whatever is still buffered when it stops', function () {
@@ -174,7 +174,7 @@ test('sends whatever is still buffered when it stops', function () {
 
     $this->artisan('mqtt:listen')->assertSuccessful();
 
-    Bus::assertDispatchedTimes(IngestReadings::class, 1);
+    Bus::assertDispatched(IngestMessages::class, fn (IngestMessages $job) => $job->type === MessageTypeEnum::Readings);
 });
 
 test('keeps a batch buffered when dispatching fails and retries it later', function () {
@@ -206,7 +206,7 @@ test('keeps a batch buffered when dispatching fails and retries it later', funct
     $this->artisan('mqtt:listen')->assertSuccessful();
 
     expect($dispatched)->toHaveCount(2)
-        ->and($dispatched[1])->toBeInstanceOf(IngestReadings::class)
+        ->and($dispatched[1])->toBeInstanceOf(IngestMessages::class)
         ->and($dispatched[1]->messages)->toHaveCount(1);
     $logger->shouldHaveReceived('error')->with('Could not dispatch a batch; keeping it buffered.', Mockery::any())->once();
 });

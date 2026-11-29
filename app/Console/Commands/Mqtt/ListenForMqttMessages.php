@@ -4,10 +4,7 @@ namespace App\Console\Commands\Mqtt;
 
 use App\Enums\MessageTypeEnum;
 use App\Enums\RejectionReasonEnum;
-use App\Jobs\IngestDeviceErrors;
-use App\Jobs\IngestHealthReports;
-use App\Jobs\IngestReadings;
-use App\Jobs\IngestStatusChanges;
+use App\Jobs\IngestMessages;
 use App\Mqtt\IngestClientFactory;
 use App\Mqtt\KnownDevices\KnownDevicesInterface;
 use App\Mqtt\MessageBuffer;
@@ -305,12 +302,7 @@ class ListenForMqttMessages extends Command
      */
     private function jobFor(MessageTypeEnum $messageType, array $batch): ShouldQueue
     {
-        return match ($messageType) {
-            MessageTypeEnum::Readings => new IngestReadings($batch),
-            MessageTypeEnum::Status => new IngestStatusChanges($batch),
-            MessageTypeEnum::Health => new IngestHealthReports($batch),
-            MessageTypeEnum::Errors => new IngestDeviceErrors($batch),
-        };
+        return new IngestMessages($messageType, $batch);
     }
 
     private function logRejection(RejectionReasonEnum $reason, string $detail, string $topic, string $message): void

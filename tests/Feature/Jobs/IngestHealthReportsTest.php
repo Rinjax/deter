@@ -1,11 +1,8 @@
 <?php
 
-use App\Actions\MqttIngest\ApplyCheckOutcomes;
-use App\Actions\MqttIngest\RecordLastSeen;
-use App\Checks\RunMessageChecks;
 use App\Enums\MessageTypeEnum;
-use App\Events\AlertOpened;
-use App\Jobs\IngestHealthReports;
+use App\Events\AlertOpenedEvent;
+use App\Jobs\IngestMessages;
 use App\Models\Alert;
 use App\Models\Device;
 use App\Models\DeviceHealthReport;
@@ -36,7 +33,7 @@ function healthReportMessage(int $deviceId, CarbonImmutable $occurredAt, array $
 
 function ingestHealth(array $messages): void
 {
-    (new IngestHealthReports($messages))->handle(new RecordLastSeen, new RunMessageChecks, new ApplyCheckOutcomes);
+    (new IngestMessages(MessageTypeEnum::Health, $messages))->handle();
 }
 
 test('stores each report and copies the latest onto the device', function () {
@@ -76,7 +73,7 @@ test('running the same batch twice stores each report once', function () {
 });
 
 test('a low battery and a weak signal each open an alert and broadcast it', function () {
-    Event::fake([AlertOpened::class]);
+    Event::fake([AlertOpenedEvent::class]);
 
     ingestHealth([healthReportMessage($this->device->id, CarbonImmutable::now(), ['battery_percent' => 12, 'rssi_dbm' => -108])]);
 
@@ -84,7 +81,7 @@ test('a low battery and a weak signal each open an alert and broadcast it', func
         ['check_name' => 'low_battery', 'measured_value' => 12.0],
         ['check_name' => 'weak_signal', 'measured_value' => -108.0],
     ]);
-    Event::assertDispatchedTimes(AlertOpened::class, 2);
+    Event::assertDispatchedTimes(AlertOpenedEvent::class, 2);
 });
 
 test('old firmware opens an alert without a value', function () {
