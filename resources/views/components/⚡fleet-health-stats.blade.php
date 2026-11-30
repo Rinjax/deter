@@ -42,23 +42,12 @@ new class extends Component {
     }
 
     /**
-     * Devices on firmware older than the old-firmware check's minimum, so this matches what
-     * opens that alert. Counted per version and compared here, because SQL would compare the
-     * versions as text (1.10.0 before 1.4.0). There are only ever a few versions.
+     * Matches what opens an old firmware alert. See Device::onOldFirmware().
      */
     #[Computed]
     public function oldFirmware(): int
     {
-        $minimum = config('checks.old_firmware.minimum_version');
-
-        return Device::query()
-            ->toBase()
-            ->whereNotNull('firmware')
-            ->selectRaw('firmware, count(*) as total')
-            ->groupBy('firmware')
-            ->pluck('total', 'firmware')
-            ->filter(fn ($total, $firmware) => version_compare((string) $firmware, $minimum, '<'))
-            ->sum(fn ($total) => (int) $total);
+        return Device::query()->onOldFirmware()->count();
     }
 
     /**
@@ -88,24 +77,40 @@ new class extends Component {
     }
 }; ?>
 
-{{-- Two rows beside the status pie, sharing its height: two across on phones, three from lg up. Not links: there is no page to filter yet. --}}
-<div class="grid grid-cols-2 gap-4 lg:grid-cols-3 lg:grid-rows-2">
+{{-- A row of tiles along the top of the dashboard: two across on phones, five from lg up. A tile with a url links to a list of those devices; the others have no page yet. --}}
+<div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
     @foreach ([
-        ['key' => 'open-alerts', 'label' => __('Open alerts'), 'dot' => 'bg-amber-400', 'count' => $this->openAlerts],
-        ['key' => 'errors-today', 'label' => __('Errors (24h)'), 'dot' => 'bg-orange-500', 'count' => $this->errorsToday],
-        ['key' => 'low-battery', 'label' => __('Low battery'), 'dot' => 'bg-yellow-300', 'count' => $this->lowBattery],
-        ['key' => 'stale', 'label' => __('Stale devices'), 'dot' => 'bg-zinc-400', 'count' => $this->stale],
-        ['key' => 'old-firmware', 'label' => __('Old firmware'), 'dot' => 'bg-violet-400', 'count' => $this->oldFirmware],
+        ['key' => 'open-alerts', 'label' => __('Open alerts'), 'dot' => 'bg-amber-400', 'count' => $this->openAlerts, 'url' => null],
+        ['key' => 'errors-today', 'label' => __('Errors (24h)'), 'dot' => 'bg-orange-500', 'count' => $this->errorsToday, 'url' => null],
+        ['key' => 'low-battery', 'label' => __('Low battery'), 'dot' => 'bg-yellow-300', 'count' => $this->lowBattery, 'url' => null],
+        ['key' => 'stale', 'label' => __('Stale devices'), 'dot' => 'bg-zinc-400', 'count' => $this->stale, 'url' => null],
+        ['key' => 'old-firmware', 'label' => __('Old firmware'), 'dot' => 'bg-violet-400', 'count' => $this->oldFirmware, 'url' => route('devices.old-firmware')],
     ] as $card)
-        <flux:card class="flex min-h-32 flex-col sm:w-56" data-test="{{ $card['key'] }}-card">
-            <div class="flex items-center justify-center gap-2">
-                <span class="size-3 rounded-full {{ $card['dot'] }}"></span>
-                <flux:text class="text-lg">{{ $card['label'] }}</flux:text>
+        @if ($card['url'])
+            <a href="{{ $card['url'] }}" wire:navigate class="group rounded-xl focus-visible:outline-2 focus-visible:outline-accent" data-test="{{ $card['key'] }}-link">
+        @endif
+
+        {{-- A red border and glow when the count isn't zero, so a problem stands out. --}}
+        <flux:card
+            class="flex h-full flex-col gap-2 p-4! {{ $card['count'] > 0 ? 'border-red-500/70! shadow-lg shadow-red-500/15' : '' }} {{ $card['url'] ? 'transition group-hover:bg-zinc-50 dark:group-hover:bg-white/15' : '' }}"
+            data-test="{{ $card['key'] }}-card"
+        >
+            <div class="flex items-center gap-2">
+                <span class="size-2 rounded-full {{ $card['dot'] }}"></span>
+                <flux:text size="sm" class="font-medium">{{ $card['label'] }}</flux:text>
+
+                @if ($card['url'])
+                    <flux:icon.chevron-right variant="micro" class="ms-auto text-zinc-400" />
+                @endif
             </div>
 
-            <div class="flex flex-1 items-center justify-center text-5xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="{{ $card['key'] }}-count">
+            <div class="text-3xl font-semibold tabular-nums {{ $card['count'] === 0 ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-800 dark:text-zinc-100' }}" data-test="{{ $card['key'] }}-count">
                 {{ number_format($card['count']) }}
             </div>
         </flux:card>
+
+        @if ($card['url'])
+            </a>
+        @endif
     @endforeach
 </div>

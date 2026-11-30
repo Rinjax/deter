@@ -62,33 +62,33 @@ new class extends Component {
     }
 }; ?>
 
-{{-- Full width on phones, capped from there so rows don't stretch across wide screens. The list scrolls inside it. --}}
-<flux:card class="flex h-80 w-full max-w-xl flex-col gap-3" data-test="weather-warnings">
+{{-- A fixed height, so a long list scrolls inside the card instead of stretching the row. --}}
+<flux:card class="flex h-72 flex-col gap-3" data-test="weather-warnings">
     <div class="flex items-center justify-between gap-2">
-        <flux:heading size="xl">{{ __('Weather warnings') }}</flux:heading>
+        <flux:heading size="lg">{{ __('Weather warnings') }}</flux:heading>
 
         @if ($this->devices !== [])
-            <flux:badge color="amber" data-test="weather-warnings-count">{{ number_format(count($this->devices)) }}</flux:badge>
+            <flux:badge color="amber" size="sm" data-test="weather-warnings-count">{{ number_format(count($this->devices)) }}</flux:badge>
         @endif
     </div>
 
     @if ($this->devices === [])
-        <flux:text class="flex flex-1 items-center justify-center text-lg">{{ __('No weather warnings') }}</flux:text>
+        <flux:text class="flex flex-1 items-center justify-center">{{ __('No weather warnings') }}</flux:text>
     @else
-        <ul class="-mx-2 flex-1 overflow-y-auto">
+        <ul class="-mx-2 flex-1 divide-y divide-zinc-100 overflow-y-auto dark:divide-white/5">
             @foreach (array_slice($this->devices, 0, self::MAXIMUM_LISTED) as $device)
                 <li wire:key="{{ $device['identifier'] }}">
                     <a
                         href="{{ route('devices.show', $device['identifier']) }}"
                         wire:navigate
-                        class="flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700"
+                        class="flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-zinc-50 dark:hover:bg-white/5"
                     >
-                        <span class="truncate text-lg text-zinc-800 dark:text-white">{{ $device['name'] }}</span>
+                        <flux:text class="truncate">{{ $device['name'] }}</flux:text>
 
                         <span class="flex shrink-0 gap-2">
                             @foreach ($device['warnings'] as $warning)
                                 <span title="{{ $warning->label() }}" data-test="warning-{{ $warning->value }}">
-                                    <flux:icon :name="$warning->icon()" class="{{ $warning->colour() }}" />
+                                    <flux:icon :name="$warning->icon()" variant="mini" class="{{ $warning->colour() }}" />
                                 </span>
                             @endforeach
                         </span>
@@ -98,7 +98,7 @@ new class extends Component {
         </ul>
 
         @if (count($this->devices) > self::MAXIMUM_LISTED)
-            <flux:text>{{ __('and :count more', ['count' => number_format(count($this->devices) - self::MAXIMUM_LISTED)]) }}</flux:text>
+            <flux:text size="sm">{{ __('and :count more', ['count' => number_format(count($this->devices) - self::MAXIMUM_LISTED)]) }}</flux:text>
         @endif
     @endif
 </flux:card>

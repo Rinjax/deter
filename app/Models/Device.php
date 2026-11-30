@@ -6,6 +6,8 @@ use App\Enums\DeviceStatusEnum;
 use Carbon\CarbonImmutable;
 use Database\Factories\DeviceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -51,6 +53,30 @@ class Device extends Model
 {
     /** @use HasFactory<DeviceFactory> */
     use HasFactory;
+
+    /**
+     * Devices on firmware older than the old firmware check's minimum version, so this
+     * matches what opens that alert. The versions are compared here rather than in SQL,
+     * which would compare them as text (1.10.0 before 1.4.0). There are only ever a few
+     * versions, so finding the old ones is one small query.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function onOldFirmware(Builder $query): void
+    {
+        $minimum = config('checks.old_firmware.minimum_version');
+
+        $oldVersions = static::query()
+            ->whereNotNull('firmware')
+            ->distinct()
+            ->pluck('firmware')
+            ->filter(fn (string $firmware) => version_compare($firmware, $minimum, '<'))
+            ->values()
+            ->all();
+
+        $query->whereIn('firmware', $oldVersions);
+    }
 
     /**
      * Get the attributes that should be cast.

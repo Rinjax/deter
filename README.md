@@ -54,6 +54,18 @@ station ──MQTT──▶ Mosquitto ──▶ mqtt:listen ──▶ Redis queu
    - Opening or resolving an alert fires `AlertOpenedEvent` / `AlertResolvedEvent`. These are broadcast, and `LogAlertChanges` writes them to the `alerts` log. Both happen only after the database transaction commits.
    - To add a check, write a `MessageCheckInterface` class and list it in `enabled`. Its earlier rows come from one query per batch (`BatchHistory`), not one per message.
 
+## Pages
+
+| Page | URL | Shows |
+|---|---|---|
+| Dashboard | `/dashboard` | Count tiles for open alerts, errors in the last 24 hours, low battery, stale devices and old firmware. A tile turns red when its count is above 0. Below them, donut charts of device status and firmware versions, and the current weather warnings. |
+| Old firmware | `/devices/old-firmware` | A table of the devices on firmware older than `checks.old_firmware.minimum_version`. Opened from the Old firmware tile. |
+| Map | `/map` | Every device on a map, grouped into clusters. Filter by status with `?status=online` or `?status=offline`. |
+| Device | `/devices/{device_id}` | One device: current weather, details, battery and signal charts for the last 48 hours, and hourly averages for the last 12 hours. |
+
+- **Dashboard:** clicking a slice of the status chart, or its legend, opens the map filtered to that status.
+- **Old firmware:** clicking a row opens that device's page.
+
 ## Data kept
 
 | Table | Kept for |
@@ -95,8 +107,9 @@ The dashboard's weather warnings card only looks at the last few minutes, so it 
 
 ## Not done yet
 
-- **No queue worker runs in Docker.** The listener queues jobs to Redis, but nothing processes them.
+- **No queue worker runs in Docker.** The listener queues jobs to Redis, but nothing processes them. Needs Horizon setup.
 - **Nothing fills `hourly_readings` yet.** It only has seeded data. This would be something like a scheduled job.
 - **No Users context** no work has been done around user accounts yet.
 - **No websockets for UI.** the frontend is not reactive to any broadcast messages. Eg alerts being shown when they happen. Echo and Reverb server needs to be setup
 - **No API** no API public access has been built yet - using Sanctum to easily scaffold auth one can be added.
+- **Testing Tools** MQTT message generator tool to simulate the received messages, to test work flows

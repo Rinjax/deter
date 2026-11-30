@@ -66,33 +66,36 @@ new class extends Component {
     }
 }; ?>
 
-{{-- Same layout as the status pie, but the slices aren't links: the map can't filter by firmware. --}}
-<flux:card class="flex w-full max-w-xl flex-col gap-4" data-test="firmware-versions">
-    <flux:heading size="xl">{{ __('Firmware versions') }}</flux:heading>
+{{-- Same layout as the status chart, but the slices aren't links: the map can't filter by firmware. --}}
+<flux:card class="flex flex-col gap-4" data-test="firmware-versions">
+    <flux:heading size="lg">{{ __('Firmware versions') }}</flux:heading>
 
     @if ($this->slices === [])
-        <flux:text class="flex h-48 items-center justify-center text-lg">{{ __('No devices yet') }}</flux:text>
+        <flux:text class="flex flex-1 items-center justify-center">{{ __('No devices yet') }}</flux:text>
     @else
-        <div class="flex flex-col items-center gap-6 sm:flex-row">
-            <div wire:ignore x-data="pieChart(@js($this->slices))" class="relative size-48 shrink-0">
+        @php($total = array_sum(array_column($this->slices, 'count')))
+
+        <div class="flex flex-1 items-center gap-4">
+            <div wire:ignore x-data="pieChart(@js($this->slices))" class="relative size-36 shrink-0">
                 <canvas x-ref="canvas" role="img" aria-label="{{ __('Devices by firmware version') }}"></canvas>
 
                 {{-- pointer-events-none so hovering still reaches the chart underneath. --}}
                 <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span class="text-3xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="firmware-total">
-                        {{ number_format(array_sum(array_column($this->slices, 'count'))) }}
+                    <span class="text-2xl font-semibold tabular-nums text-zinc-800 dark:text-zinc-100" data-test="firmware-total">
+                        {{ number_format($total) }}
                     </span>
-                    <flux:text>{{ __('devices') }}</flux:text>
+                    <flux:text size="sm">{{ __('devices') }}</flux:text>
                 </div>
             </div>
 
-            <ul class="flex w-full flex-col gap-1">
+            <ul class="flex min-w-0 flex-1 flex-col gap-1">
                 @foreach ($this->slices as $slice)
-                    <li class="flex items-center gap-3 px-2 py-1" data-test="firmware-{{ $slice['label'] }}">
-                        <span class="size-3 shrink-0 rounded-full dark:hidden" style="background-color: {{ $slice['colour'] }}"></span>
-                        <span class="hidden size-3 shrink-0 rounded-full dark:block" style="background-color: {{ $slice['darkColour'] }}"></span>
-                        <flux:text class="flex-1 text-lg">{{ $slice['label'] }}</flux:text>
-                        <span class="text-2xl font-semibold tabular-nums text-zinc-800 dark:text-white">{{ number_format($slice['count']) }}</span>
+                    <li class="flex items-center gap-2 px-2 py-1.5" data-test="firmware-{{ $slice['label'] }}">
+                        <span class="size-2.5 shrink-0 rounded-full dark:hidden" style="background-color: {{ $slice['colour'] }}"></span>
+                        <span class="hidden size-2.5 shrink-0 rounded-full dark:block" style="background-color: {{ $slice['darkColour'] }}"></span>
+                        <flux:text class="flex-1">{{ $slice['label'] }}</flux:text>
+                        <span class="font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">{{ number_format($slice['count']) }}</span>
+                        <flux:text size="sm" class="w-9 text-right tabular-nums">{{ round($slice['count'] / $total * 100) }}%</flux:text>
                     </li>
                 @endforeach
             </ul>
