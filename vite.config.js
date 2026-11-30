@@ -21,7 +21,16 @@ export default defineConfig({
     ]),
     server: {
         cors: true,
+        // In the node container: listen on every interface so the published port reaches it,
+        // and tell the browser to load assets from localhost, where that port is published.
+        host: '0.0.0.0',
+        port: 5173,
+        strictPort: true,
+        hmr: {
+            host: 'localhost',
+        },
         watch: {
+            usePolling: process.env.VITE_WATCH_POLLING === 'true',
             ignored: [
                 '**/.agents/**',
                 '**/.claude/**',

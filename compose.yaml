@@ -1,13 +1,15 @@
 # Local development stack for Deter.
 #
 # All PHP runs in Docker from one image (see Dockerfile): the web UI, the MQTT
-# listener and the scheduler. Herd is not used for this project. Node/Vite
-# runs on Windows (`npm run dev`). Values are read from this folder's .env
-# file, so credentials live in one place for both Laravel and Docker.
+# listener and the scheduler. Node and the Vite dev server run in the `node`
+# service, so Node doesn't need to be installed on the host. Values are read
+# from this folder's .env file, so credentials live in one place for both
+# Laravel and Docker.
 #
 #   docker compose up -d --wait               start everything, wait until healthy
 #   docker compose ps                         check status / health
 #   docker compose exec app php artisan test  run artisan, composer, tests, ... inside the app container
+#   docker compose exec node npm run build    run npm inside the node container
 #   docker compose restart listener scheduler pick up code changes in the long-running commands
 #   docker compose down                       stop (data is kept in the named volumes)
 #   docker compose down -v                    stop AND delete all data
@@ -67,6 +69,28 @@ services:
     command: ["php", "artisan", "schedule:work"]
     healthcheck:
       disable: true
+
+  # The Vite dev server on http://localhost:5173. Installs packages on start, so a
+  # changed package.json is picked up by restarting this service.
+  node:
+    # Pinned to an exact version so every developer builds with the same Node.
+    image: node:24.22.3-slim
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    # vp is started directly, not through `npm run dev`: npm runs scripts through a shell that
+    # doesn't pass the stop signal on, and the dev server needs it to remove public/hot.
+    command: ["sh", "-c", "npm install && exec node_modules/.bin/vp dev"]
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - .:/app
+      # Linux packages in their own volume. The Windows bind mount would otherwise
+      # share node_modules with the host, whose native binaries are built for Windows.
+      - node-modules:/app/node_modules
+    environment:
+      # File change events don't cross the Windows bind mount, so Vite has to poll.
+      VITE_WATCH_POLLING: "true"
 
   mysql:
     image: mysql:9.7
@@ -151,3 +175,4 @@ volumes:
   mysql-data:
   redis-data:
   mosquitto-data:
+  node-modules:

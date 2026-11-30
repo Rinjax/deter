@@ -80,7 +80,7 @@ Old rows are removed by `model:prune`, which the scheduler runs daily.
 
 ## Running it
 
-You need Docker, plus Node on the host for the front-end assets.
+You only need Docker. PHP and Node both run in containers.
 
 ```bash
 cp .env.example .env
@@ -88,8 +88,6 @@ docker compose up -d --wait
 docker compose exec app composer install
 docker compose exec app php artisan key:generate
 docker compose exec app php artisan migrate --seed
-npm install
-npm run dev
 ```
 
 Then open http://localhost:8000. The seeders create 100 devices with a history of readings, health reports and errors.
@@ -102,7 +100,18 @@ The dashboard's weather warnings card only looks at the last few minutes, so it 
 | `app` | the web UI (FrankenPHP), on port 8000 |
 | `listener` | `php artisan mqtt:listen --worker=1` |
 | `scheduler` | `php artisan schedule:work` |
+| `node` | the Vite dev server (Node 24), on port 5173 |
 | `mysql`, `redis`, `mosquitto` | the database, the queue and the MQTT broker (port 1883) |
+
+### Front-end assets
+
+The `node` service runs Node 24.22.3, pinned in `compose.yaml` so everyone builds with the same version.
+
+- When the stack comes up, it runs `npm install` and then starts the Vite dev server. The first start takes a minute or so while packages install.
+- Pages and styles reload in the browser as you edit them. Vite polls for changes.
+- Run other npm commands inside the container, for example `docker compose exec node npm run build`.
+- After changing `package.json`, run `docker compose restart node` to install the new packages.
+- The container keeps its own `node_modules` in a Docker volume, apart from any `node_modules` on the host. Running npm on the host isn't needed.
 
 
 ## Not done yet
