@@ -18,6 +18,13 @@ test('counts online and offline devices', function () {
     $component->assertSeeInOrder(['Online', '3', 'Offline', '3']);
 });
 
+test('shows the total number of devices in the middle of the chart', function () {
+    Device::factory()->count(3)->online()->create();
+    Device::factory()->count(2)->wentOffline()->create();
+
+    Livewire::test('device-status-stats')->assertSeeHtml('data-test="device-status-total"')->assertSeeInOrder(['5', 'devices', 'Online']);
+});
+
 test('shows a message instead of the chart when there are no devices', function () {
     Livewire::test('device-status-stats')
         ->assertSee('No devices yet')

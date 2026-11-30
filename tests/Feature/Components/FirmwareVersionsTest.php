@@ -40,6 +40,13 @@ test('the least common versions past the limit share an other slice', function (
     ]);
 });
 
+test('shows the total number of devices in the middle of the chart', function () {
+    Device::factory()->count(2)->create(['firmware' => '1.3.0']);
+    Device::factory()->count(3)->create(['firmware' => '1.4.2']);
+
+    Livewire::test('firmware-versions')->assertSeeHtml('data-test="firmware-total"')->assertSeeInOrder(['5', 'devices', '1.4.2']);
+});
+
 test('shows a message instead of the chart when there are no devices', function () {
     Livewire::test('firmware-versions')
         ->assertSee('No devices yet')

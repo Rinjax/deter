@@ -44,6 +44,27 @@ use Illuminate\Support\Facades\DB;
 class ApplyCheckOutcomes
 {
     /**
+     * The batch being applied.
+     *
+     * @var list<CheckOutcome>
+     */
+    private array $outcomes = [];
+
+    /**
+     * The batch's open alerts, by open_key. Kept up to date as alerts open and resolve.
+     *
+     * @var array<string, Alert>
+     */
+    private array $openAlerts = [];
+
+    /**
+     * See lastResolvedEvaluationsFor(). Loaded only if a failure has no open alert.
+     *
+     * @var array<string, CarbonImmutable>|null
+     */
+    private ?array $lastResolvedEvaluations = null;
+
+    /**
      * @param  list<CheckOutcome>  $outcomes  Oldest first.
      */
     public function handle(array $outcomes): void
@@ -60,59 +81,94 @@ class ApplyCheckOutcomes
      */
     private function apply(array $outcomes): void
     {
-        $openAlerts = $this->lockOpenAlertsFor($outcomes);
-
-        /** @var array<string, CarbonImmutable>|null $lastResolvedEvaluations Loaded only if a failure has no open alert. */
-        $lastResolvedEvaluations = null;
+        $this->outcomes = $outcomes;
+        $this->openAlerts = $this->lockOpenAlertsFor($outcomes);
+        $this->lastResolvedEvaluations = null;
 
         foreach ($outcomes as $outcome) {
             $key = Alert::openKey($outcome->deviceId, $outcome->checkName);
-            $alert = $openAlerts[$key] ?? null;
+            $alert = $this->openAlerts[$key] ?? null;
 
             if ($alert === null) {
-                if ($outcome->result->passed) {
-                    continue;
-                }
-
-                $lastResolvedEvaluations ??= $this->lastResolvedEvaluationsFor($outcomes);
-                $lastEvaluatedAt = $lastResolvedEvaluations[$key] ?? null;
-
-                if ($lastEvaluatedAt === null || $outcome->evaluatedAt > $lastEvaluatedAt) {
-                    $openAlerts[$key] = $this->open($outcome, $key);
-                }
-
-                continue;
-            }
-
-            if ($outcome->evaluatedAt <= $alert->last_evaluated_at) {
-                continue;
-            }
-
-            $alert->last_evaluated_at = $outcome->evaluatedAt;
-
-            if ($outcome->result->passed) {
-                $alert->consecutive_passes++;
-
-                if ($alert->consecutive_passes >= $this->resolveAfterPasses($outcome->checkName)) {
-                    $this->resolve($alert, $outcome);
-                    unset($openAlerts[$key]);
-
-                    if ($lastResolvedEvaluations !== null) {
-                        $lastResolvedEvaluations[$key] = $outcome->evaluatedAt;
-                    }
-
-                    continue;
-                }
+                $this->applyWithoutOpenAlert($outcome, $key);
             } else {
-                $alert->failure_count++;
-                $alert->consecutive_passes = 0;
-                $alert->last_failed_at = $outcome->evaluatedAt;
-                $alert->measured_value = $outcome->result->measuredValue;
-                $alert->threshold = $outcome->result->threshold;
+                $this->applyToOpenAlert($alert, $outcome, $key);
             }
-
-            $alert->save();
         }
+    }
+
+    /**
+     * A pass changes nothing. A failure opens an alert, unless it is a late or retried
+     * message from before the last alert for this device and check resolved.
+     */
+    private function applyWithoutOpenAlert(CheckOutcome $outcome, string $key): void
+    {
+        if ($outcome->result->passed || ! $this->isNewerThanLastResolved($outcome, $key)) {
+            return;
+        }
+
+        $this->openAlerts[$key] = $this->open($outcome, $key);
+    }
+
+    private function isNewerThanLastResolved(CheckOutcome $outcome, string $key): bool
+    {
+        $this->lastResolvedEvaluations ??= $this->lastResolvedEvaluationsFor($this->outcomes);
+        $lastEvaluatedAt = $this->lastResolvedEvaluations[$key] ?? null;
+
+        return $lastEvaluatedAt === null || $outcome->evaluatedAt > $lastEvaluatedAt;
+    }
+
+    /**
+     * Skips an outcome the alert has already seen (a late or retried message).
+     */
+    private function applyToOpenAlert(Alert $alert, CheckOutcome $outcome, string $key): void
+    {
+        if ($outcome->evaluatedAt <= $alert->last_evaluated_at) {
+            return;
+        }
+
+        $alert->last_evaluated_at = $outcome->evaluatedAt;
+
+        if ($outcome->result->passed) {
+            $this->recordPass($alert, $outcome, $key);
+        } else {
+            $this->recordFailure($alert, $outcome);
+        }
+    }
+
+    /**
+     * Counts the pass, and resolves the alert once it has passed enough times in a row.
+     */
+    private function recordPass(Alert $alert, CheckOutcome $outcome, string $key): void
+    {
+        $alert->consecutive_passes++;
+
+        if ($alert->consecutive_passes < $this->resolveAfterPasses($outcome->checkName)) {
+            $alert->save();
+
+            return;
+        }
+
+        $this->resolve($alert, $outcome);
+        unset($this->openAlerts[$key]);
+
+        // Only needed if already loaded: a later load runs in this transaction, so it sees the resolve.
+        if ($this->lastResolvedEvaluations !== null) {
+            $this->lastResolvedEvaluations[$key] = $outcome->evaluatedAt;
+        }
+    }
+
+    /**
+     * Counts the failure, starts the passes again, and keeps the latest measurement.
+     */
+    private function recordFailure(Alert $alert, CheckOutcome $outcome): void
+    {
+        $alert->failure_count++;
+        $alert->consecutive_passes = 0;
+        $alert->last_failed_at = $outcome->evaluatedAt;
+        $alert->measured_value = $outcome->result->measuredValue;
+        $alert->threshold = $outcome->result->threshold;
+        $alert->save();
     }
 
     /**
@@ -127,7 +183,13 @@ class ApplyCheckOutcomes
         return Alert::query()
             ->where('status', AlertStatusEnum::Open)
             ->whereIn('device_id', $this->deviceIds($outcomes))
+
+            // Aims to lock rows in the same order in every job, so two jobs sharing a device
+            // wait for each other instead of deadlocking. MySQL locks rows as it scans the
+            // index, before sorting, so this isn't a guarantee: a deadlock rolls the job
+            // back and it is retried, which is safe because every ingest step can repeat.
             ->orderBy('id')
+
             ->lockForUpdate()
             ->get()
             ->keyBy('open_key')
@@ -135,8 +197,11 @@ class ApplyCheckOutcomes
     }
 
     /**
-     * When each device and check in this batch was last evaluated by an alert that has
-     * since resolved, by open_key. One query.
+     * For each device and check in this batch, the time of the last message that counted
+     * towards a now-resolved alert, keyed by open_key. One query.
+     *
+     * A failure at or before this time must not open a new alert: the alert already resolved
+     * after seeing newer messages, so the failure is a late or retried message.
      *
      * @param  list<CheckOutcome>  $outcomes
      * @return array<string, CarbonImmutable>

@@ -61,6 +61,14 @@ new class extends Component {
                 class="relative size-48 shrink-0"
             >
                 <canvas x-ref="canvas" role="img" aria-label="{{ __('Online and offline devices') }}"></canvas>
+
+                {{-- pointer-events-none so hovering and clicking still reach the chart underneath. --}}
+                <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span class="text-3xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="device-status-total">
+                        {{ number_format(array_sum(array_column($this->slices, 'count'))) }}
+                    </span>
+                    <flux:text>{{ __('devices') }}</flux:text>
+                </div>
             </div>
 
             <ul class="flex w-full flex-col gap-1">

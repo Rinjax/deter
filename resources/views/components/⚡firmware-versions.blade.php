@@ -76,6 +76,14 @@ new class extends Component {
         <div class="flex flex-col items-center gap-6 sm:flex-row">
             <div wire:ignore x-data="pieChart(@js($this->slices))" class="relative size-48 shrink-0">
                 <canvas x-ref="canvas" role="img" aria-label="{{ __('Devices by firmware version') }}"></canvas>
+
+                {{-- pointer-events-none so hovering still reaches the chart underneath. --}}
+                <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span class="text-3xl font-semibold tabular-nums text-zinc-800 dark:text-white" data-test="firmware-total">
+                        {{ number_format(array_sum(array_column($this->slices, 'count'))) }}
+                    </span>
+                    <flux:text>{{ __('devices') }}</flux:text>
+                </div>
             </div>
 
             <ul class="flex w-full flex-col gap-1">

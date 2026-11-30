@@ -1,10 +1,11 @@
-import { Chart, PieController, ArcElement, Tooltip } from 'chart.js';
+import { Chart, DoughnutController, ArcElement, Tooltip } from 'chart.js';
 
-// Only the parts a pie chart needs, so the bundle stays small.
-Chart.register(PieController, ArcElement, Tooltip);
+// Only the parts a doughnut chart needs, so the bundle stays small.
+Chart.register(DoughnutController, ArcElement, Tooltip);
 
 /**
- * Alpine component: a pie of device counts. A slice with a url opens it when clicked.
+ * Alpine component: a doughnut of device counts. A slice with a url opens it when clicked.
+ * The total in the middle is plain HTML laid over the canvas by the Blade view.
  *
  * slices: [{label, count, colour, darkColour?, url?}], darkColour is used in dark mode when given.
  *
@@ -20,7 +21,7 @@ export default (slices) => {
             const surface = getComputedStyle(this.$el.closest('[data-flux-card]') ?? this.$el).backgroundColor;
 
             chart = new Chart(this.$refs.canvas, {
-                type: 'pie',
+                type: 'doughnut',
                 data: {
                     labels: slices.map((slice) => slice.label),
                     datasets: [
@@ -37,6 +38,7 @@ export default (slices) => {
                     responsive: true,
                     maintainAspectRatio: false,
                     animation: false,
+                    cutout: '65%',
                     layout: { padding: 6 },
                     onHover: (event, elements) => {
                         event.native.target.style.cursor = elements.length && slices[elements[0].index].url ? 'pointer' : 'default';

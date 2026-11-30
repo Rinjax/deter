@@ -98,5 +98,5 @@ The dashboard's weather warnings card only looks at the last few minutes, so it 
 - **No queue worker runs in Docker.** The listener queues jobs to Redis, but nothing processes them.
 - **Nothing fills `hourly_readings` yet.** It only has seeded data. This would be something like a scheduled job.
 - **No Users context** no work has been done around user accounts yet.
-- **No websockets for UI.** the frontend is not reactive to any broadcast messages. Eg alerts being shown when they happen. Reverb server needs to be setup
+- **No websockets for UI.** the frontend is not reactive to any broadcast messages. Eg alerts being shown when they happen. Echo and Reverb server needs to be setup
 - **No API** no API public access has been built yet - using Sanctum to easily scaffold auth one can be added.

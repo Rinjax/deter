@@ -106,15 +106,38 @@ class ListenForMqttMessages extends Command
         $this->parser = $parser;
         $this->buffer = new MessageBuffer;
 
+        $clientId = "ingest-{$this->workerNumber()}";
+
+        // Loaded before connecting: without it every message would be rejected as an unknown device.
+        $this->loadKnownDevices($knownDevices);
+
+        $client = $this->connect($clientFactory, $clientId);
+
+        $this->resetStats();
+        $this->registerHandlers($client, $knownDevices);
+        $this->stopOnSignal($client, $clientId);
+
+        $this->info("Listening as {$clientId}. Press Ctrl+C to stop.");
+
+        return $this->listen($client, $clientId);
+    }
+
+    /**
+     * The --worker option, which must be a whole number of 1 or more.
+     */
+    private function workerNumber(): int
+    {
         $worker = filter_var($this->option('worker'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
         if ($worker === false) {
             $this->fail('--worker must be a whole number of 1 or more.');
         }
 
-        $clientId = "ingest-{$worker}";
+        return $worker;
+    }
 
-        // Loaded before connecting: without it every message would be rejected as an unknown device.
+    private function loadKnownDevices(KnownDevicesInterface $knownDevices): void
+    {
         try {
             $deviceCount = $knownDevices->refresh();
         } catch (Throwable $exception) {
@@ -124,7 +147,10 @@ class ListenForMqttMessages extends Command
         }
 
         $this->log()->info('Loaded the known devices.', ['count' => $deviceCount]);
+    }
 
+    private function connect(IngestClientFactory $clientFactory, string $clientId): MqttClient
+    {
         try {
             $client = $clientFactory->make($clientId);
         } catch (MqttClientException $exception) {
@@ -138,8 +164,14 @@ class ListenForMqttMessages extends Command
 
         $this->log()->info('Connected to the MQTT broker.', ['client_id' => $clientId]);
 
-        $this->resetStats();
+        return $client;
+    }
 
+    /**
+     * What runs for each message, and on every tick of the loop.
+     */
+    private function registerHandlers(MqttClient $client, KnownDevicesInterface $knownDevices): void
+    {
         // Every incoming message goes through this one handler, not per-subscription callbacks.
         // php-mqtt only records a subscription once the broker's SUBACK arrives, but with a
         // persistent session the broker sends held messages straight after connecting, before
@@ -159,15 +191,25 @@ class ListenForMqttMessages extends Command
             $this->refreshKnownDevicesIfDue($knownDevices);
             $this->writeStatsIfDue();
         });
+    }
 
-        // Gracefully handle OS shutdown signals
+    /**
+     * On Ctrl+C or `OS stop`, ends the loop so listen() can shut down cleanly.
+     */
+    private function stopOnSignal(MqttClient $client, string $clientId): void
+    {
         $this->trap([SIGINT, SIGTERM], function (int $signal) use ($client, $clientId) {
             $this->log()->info('Stopping on signal.', ['client_id' => $clientId, 'signal' => $signal]);
             $client->interrupt();
         });
+    }
 
-        $this->info("Listening as {$clientId}. Press Ctrl+C to stop.");
-
+    /**
+     * Runs the loop until it is stopped or fails. Either way, messages still buffered are
+     * sent first, or they would be lost.
+     */
+    private function listen(MqttClient $client, string $clientId): int
+    {
         try {
             $client->loop();
         } catch (MqttClientException $exception) {
@@ -181,7 +223,6 @@ class ListenForMqttMessages extends Command
             return self::FAILURE;
         }
 
-        // Messages still buffered when the loop stops would be lost, so send them first.
         $this->dispatchEverything();
         $this->writeStats();
         $client->disconnect();
